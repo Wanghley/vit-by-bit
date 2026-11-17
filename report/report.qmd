@@ -1,0 +1,284 @@
+---
+title: "Accelerating a Vision Transformer in Hardware"
+subtitle: "ELEC 515 · Final project report"
+author:
+  - name: "[Group name]"
+    affiliation: "Rice University / George R. Brown School of Engineering / "
+date: last-modified
+date-format: "MMMM D, YYYY"
+description: "A polished, reproducible report template for the ViT hardware accelerator project."
+keywords: [Vision Transformer, hardware acceleration, pruning, quantization, MNIST]
+lang: en
+format:
+  html:
+    toc: true
+    toc-depth: 2
+    toc-title: "On this page"
+    number-sections: true
+    smooth-scroll: true
+    code-fold: true
+    code-tools: true
+    code-overflow: wrap
+    anchor-sections: true
+    html-math-method: katex
+    self-contained: false
+    css: report.css
+
+  pdf:
+    documentclass: article
+    fontsize: 11pt
+    geometry: margin=1in
+    toc: true
+    toc-depth: 2
+    number-sections: true
+    
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+<!--
+  HOW TO USE THIS TEMPLATE
+  1. Replace bracketed text such as [Group name] and [your result].
+  2. Add figures to report/figures/ and reference them with include_graphics().
+  3. Turn `echo: true` on for individual reproducibility code cells.
+  4. Render from the repository root with: quarto render report/report.qmd
+-->
+
+```{=html}
+<header class="report-hero">
+  <div class="hero-grid"></div>
+  <div class="hero-copy">
+    <div class="eyebrow"><span class="eyebrow-dot"></span> ELEC 415/515 · hardware systems</div>
+    <h1>Accelerating a<br><em>Vision Transformer</em><br>in hardware.</h1>
+    <p class="hero-lede">A measured study of attention-head pruning and INT8 quantization on a cycle-accurate MNIST accelerator.</p>
+    <div class="hero-meta">
+      <span>[Group name]</span><span class="meta-rule"></span><span>[Member 01 · Member 02 · Member 03]</span>
+    </div>
+  </div>
+  <div class="hero-visual" aria-hidden="true">
+    <div class="orbit orbit-one"></div>
+    <div class="orbit orbit-two"></div>
+    <div class="chip">
+      <span class="chip-label">ViT</span>
+      <span class="chip-line"></span>
+      <span class="chip-line short"></span>
+      <span class="chip-pin pin-a"></span><span class="chip-pin pin-b"></span>
+      <span class="chip-pin pin-c"></span><span class="chip-pin pin-d"></span>
+    </div>
+    <div class="pulse pulse-one"></div><div class="pulse pulse-two"></div>
+  </div>
+  <div class="hero-footer"><span>MNIST · 10 classes</span><span>Pruning + quantization</span><span>Cycle-accurate RTL</span></div>
+</header>
+```
+
+::: {.metric-rail}
+::: {.metric}
+<span class="metric-value">99.46%</span>
+<span class="metric-label">baseline accuracy</span>
+:::
+::: {.metric}
+<span class="metric-value">6 × 4</span>
+<span class="metric-label">blocks × heads</span>
+:::
+::: {.metric}
+<span class="metric-value">INT8</span>
+<span class="metric-label">target datapath</span>
+:::
+::: {.metric metric-accent}
+<span class="metric-value">[—]</span>
+<span class="metric-label">best speed-up</span>
+:::
+:::
+
+## Executive summary
+
+::: {.summary-grid}
+::: {.summary-copy}
+This report documents our path from a trained Vision Transformer to a smaller, faster hardware implementation. We first establish a bit-exact baseline, then measure the effect of removing attention heads and quantizing linear layers.
+
+The central question is simple: **how much hardware work can we remove before the model stops being useful?** Every claim below is tied to two measurements—test accuracy and clock cycles—and can be reproduced from the scripts in this repository.
+:::
+::: {.summary-note}
+### Read this report
+
+**01** · Baseline and setup  
+**02** · Hardware anatomy  
+**03** · Head pruning  
+**04** · INT8 quantization  
+**05** · Conclusions
+:::
+:::
+
+::: {.callout-note}
+## At a glance
+
+**Headline result:** [In one sentence, state the best accuracy / cycle trade-off you found.]  
+**Recommendation:** [Which configuration should be used, and why?]  
+**Reproducibility:** All experiments were run with `[commit / environment / command]`.
+:::
+
+## 1. Baseline & setup
+
+### 1.1 Objective
+
+State the engineering objective in two or three sentences. A strong version connects the model-level change to the hardware-level consequence: reducing attention heads should reduce useful work, while INT8 arithmetic should reduce datapath cost and memory footprint.
+
+### 1.2 Starting point
+
+| Component | Baseline |
+|---|---:|
+| Dataset | MNIST |
+| Input | 28 × 28 grayscale image |
+| Embedding size | 64 |
+| Encoder blocks | 6 |
+| Attention heads / block | 4 |
+| Numeric format | Fixed-point baseline |
+| Test accuracy | **99.46%** |
+| Hardware | SystemVerilog + Verilator |
+
+### 1.3 Reproduction
+
+Describe the environment and commands used to establish the baseline. Keep the commands copy-pasteable so a reader can verify the report without guessing.
+
+```bash
+# Example — replace with the exact commands used for your run.
+conda env create -f environment.yml
+conda activate vit-accel
+python python/eval_fixed.py
+./run_sim.sh
+```
+
+::: {.callout-important}
+### Baseline gate
+
+Do not compare compressed models against an unverified baseline. Record the baseline accuracy, predicted outputs, and cycle count first; the RTL testbench should agree with the Python golden model before any optimization is evaluated.
+:::
+
+## 2. Understand the hardware
+
+### 2.1 Data path
+
+Explain the journey of one image through the accelerator: patch/token formation, encoder blocks, attention, feed-forward layers, residual connections, normalization, and classifier output.
+
+```{=html}
+<div class="flow">
+  <div class="flow-node"><span>01</span><strong>Image</strong><small>28 × 28</small></div>
+  <div class="flow-arrow">→</div>
+  <div class="flow-node"><span>02</span><strong>Tokens</strong><small>embedding = 64</small></div>
+  <div class="flow-arrow">→</div>
+  <div class="flow-node flow-node-active"><span>03</span><strong>Encoder</strong><small>6 blocks · 4 heads</small></div>
+  <div class="flow-arrow">→</div>
+  <div class="flow-node"><span>04</span><strong>Classifier</strong><small>10 logits</small></div>
+</div>
+```
+
+![Replace with your annotated block diagram.](figures/hardware-block-diagram.svg){#fig:hardware-diagram fig-align="center" width="100%"}
+
+*Figure 1. High-level data path. Annotate the final version with the modules and interfaces you actually inspected.*
+
+### 2.2 Where time goes
+
+Use this section to identify the dominant cycle consumers. Reference the relevant RTL modules and explain why the chosen optimization should affect those modules.
+
+| Stage | RTL module | Role | Share of cycles |
+|---|---|---|---:|
+| Attention | `[file / module]` | `[what it computes]` | `[—]%` |
+| Feed-forward | `[file / module]` | `[what it computes]` | `[—]%` |
+| Normalization | `[file / module]` | `[what it computes]` | `[—]%` |
+| Classifier | `[file / module]` | `[what it computes]` | `[—]%` |
+
+## 3. Attention-head pruning
+
+### 3.1 Method
+
+Describe how head importance was estimated, which heads were removed, and how the mask was transferred into the hardware. Include the selection rule, not only the final mask.
+
+### 3.2 Results
+
+| Configuration | Heads kept | Accuracy | Cycles / image | Speed-up | Accuracy Δ |
+|---|---:|---:|---:|---:|---:|
+| Baseline | 24 / 24 | 99.46% | `[—]` | 1.00× | 0.00 pp |
+| Pruned A | `[—]` | `[—]%` | `[—]` | `[—]×` | `[—] pp` |
+| Pruned B | `[—]` | `[—]%` | `[—]` | `[—]×` | `[—] pp` |
+| **Selected** | **[—]** | **[—]%** | **[—]** | **[—]×** | **[—] pp** |
+
+![Replace with an accuracy / latency plot.](figures/pruning-results.svg){#fig:pruning-results fig-align="center" width="90%"}
+
+*Figure 2. The pruning frontier. Prefer a scatter plot with cycles on the x-axis and accuracy on the y-axis.*
+
+::: {.callout-tip}
+### Interpretation
+
+The useful configuration is not necessarily the smallest model. Explain the knee in the curve and state the constraint that drove your choice: accuracy floor, cycle budget, or a balanced trade-off.
+:::
+
+## 4. INT8 quantization
+
+### 4.1 Method
+
+Document which tensors were quantized, how scales were calibrated, and whether zero-points or symmetric ranges were used. Note any layers that remained at higher precision and explain why.
+
+### 4.2 Results
+
+| Configuration | Linear format | Accuracy | Cycles / image | Speed-up | Model / memory note |
+|---|---|---:|---:|---:|---|
+| Floating / baseline | `[format]` | 99.46% | `[—]` | 1.00× | `[—]` |
+| INT8 only | INT8 | `[—]%` | `[—]` | `[—]×` | `[—]` |
+| Pruned + INT8 | INT8 | `[—]%` | `[—]` | `[—]×` | `[—]` |
+
+::: {.callout-warning}
+### Quantization caveat
+
+Record the calibration set and scale-generation command. A result without those details is difficult to reproduce and may hide a mismatch between the Python export path and the RTL constants.
+:::
+
+## 5. Final comparison
+
+Use this section to make the decision legible. The winning design should be visually obvious in the table and defensible in the text.
+
+| Design point | Accuracy | Cycles / image | Speed-up | Decision |
+|---|---:|---:|---:|---|
+| Baseline | 99.46% | `[—]` | 1.00× | Reference |
+| Best pruning | `[—]%` | `[—]` | `[—]×` | `[keep / reject]` |
+| Best INT8 | `[—]%` | `[—]` | `[—]×` | `[keep / reject]` |
+| **Final design** | **[—]%** | **[—]** | **[—]×** | **Recommended** |
+
+::: {.final-verdict}
+<span class="verdict-kicker">FINAL VERDICT</span>
+<h3>[A short, evidence-led conclusion]</h3>
+<p>[Summarize what changed, what it saved, what it cost, and why the final design is the right engineering choice.]</p>
+:::
+
+## 6. Contributions & limitations
+
+### 6.1 Contributions
+
+| Member | Contribution |
+|---|---|
+| `[Name]` | `[Model analysis / pruning / experiments]` |
+| `[Name]` | `[Quantization / Python export / evaluation]` |
+| `[Name]` | `[RTL inspection / simulation / report]` |
+
+### 6.2 Limitations and next steps
+
+Discuss what the experiment does not measure: synthesis area, power, FPGA timing, off-chip memory traffic, or generalization beyond MNIST. Close with the next hardware or modeling change you would test.
+
+## Appendix
+
+### A. Experiment manifest
+
+| Run ID | Git commit | Command | Dataset split | Notes |
+|---|---|---|---|---|
+| `[baseline]` | `[hash]` | `[command]` | test | `[—]` |
+| `[pruned]` | `[hash]` | `[command]` | test | `[mask]` |
+| `[int8]` | `[hash]` | `[command]` | test | `[scales]` |
+
+### B. References
+
+Add papers, course notes, datasheets, and repository links here. Use Quarto citations if you maintain a `.bib` file:
+
+```yaml
+bibliography: references.bib
+```
