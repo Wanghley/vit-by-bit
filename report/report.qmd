@@ -35,7 +35,7 @@ format:
     urlcolor: blue
     citecolor: blue
     colorlinks: true
-    
+    pdf-engine: pdflatex
 execute:
   echo: false
   warning: false
