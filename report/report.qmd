@@ -31,6 +31,10 @@ format:
     toc: true
     toc-depth: 2
     number-sections: true
+    linkcolor: blue
+    urlcolor: blue
+    citecolor: blue
+    colorlinks: true
     
 execute:
   echo: false
