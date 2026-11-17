@@ -1,5 +1,32 @@
-# ELEC 415/515 Course Project: Accelerating a Vision Transformer in Hardware
+<a name="top"></a>
 
+<div align="center">
+
+<img src="assets/banner.svg" alt="ELEC 415/515 Vision Transformer accelerator banner" width="100%" />
+
+# ELEC 415/515 Course Project
+
+### Accelerating a Vision Transformer in Hardware
+
+[![Course](https://img.shields.io/badge/course-ELEC%20415%2F515-blue.svg)](#)
+[![Python](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-torchvision-orange.svg)](https://pytorch.org/)
+[![Verilator](https://img.shields.io/badge/simulator-Verilator%205-green.svg)](https://www.veripool.org/verilator/)
+[![HDL](https://img.shields.io/badge/HDL-SystemVerilog-purple.svg)](#hardware-rtl)
+[![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20WSL2-lightgrey.svg)](#01-what-you-need)
+[![Accuracy](https://img.shields.io/badge/MNIST-99.46%25-brightgreen.svg)](#part-0-setup-and-baseline-reproduction-10-)
+
+**[Overview](#overview)** &nbsp;•&nbsp; **[Quick start](#quick-start)** &nbsp;•&nbsp;
+**[Part 0](#part-0-setup-and-baseline-reproduction-10-)** &nbsp;•&nbsp;
+**[Part 1](#part-1-understand-the-hardware-30-)** &nbsp;•&nbsp;
+**[Part 2](#part-2-attention-head-pruning-30-)** &nbsp;•&nbsp;
+**[Part 3](#part-3-int8-quantization-of-the-linear-layers-30-)** &nbsp;•&nbsp;
+**[Part 4](#part-4-bonus-make-it-as-fast-as-you-can)** &nbsp;•&nbsp;
+**[Appendices](#appendix-a-project-files)**
+
+</div>
+
+> [!NOTE]
 > This README has the same content as `project_description.pdf` in this folder.
 
 ## Overview
@@ -52,6 +79,21 @@ both techniques; you control it by producing a file in Python (a head mask, or a
 quantization scales). In every part, keep an eye on two numbers: **accuracy** and **clock
 cycles**. A compression trick is only worth it if the hardware gets faster without losing
 too much accuracy.
+
+### Quick start
+
+Once you've read the setup section, these four commands take you from a fresh clone to a
+passing simulation (details in [0.4](#04-install-miniconda-and-create-the-course-environment)
+and [0.6](#06-reproduce-the-baseline)):
+
+```text
+conda env create -f environment.yml
+conda activate vit-accel
+python python/export_float_weights.py && python python/export_rtl_data.py --samples 20
+./run_sim.sh
+```
+
+Expected result: `RESULT: PASS` and `latency_single_image = 4311 cycles`.
 
 ---
 
@@ -406,6 +448,8 @@ The `exported data:` line of `./run_sim.sh` and the `weights of` line of `eval_f
 show which checkpoint (and which scales) each run used, so your logs always tell you what
 you measured.
 
+<div align="right"><a href="#top"><img src="https://img.shields.io/badge/%E2%96%B4_top-grey?style=flat-square" alt="back to top"></a></div>
+
 ---
 
 ## Part 1: Understand the hardware (30 %)
@@ -457,6 +501,8 @@ Also answer these questions briefly:
   limits how often a new result comes out?
 
 **What to include in your report (Part 1):** the block diagram and your answers.
+
+<div align="right"><a href="#top"><img src="https://img.shields.io/badge/%E2%96%B4_top-grey?style=flat-square" alt="back to top"></a></div>
 
 ---
 
@@ -559,6 +605,8 @@ output of every head by the matching entry of a 6 × 4 tensor.
 - An explanation of how the cycle counts change with the number of pruned heads, and why.
   Compare the improvement in latency with the improvement in `cycles_between_results`, and
   explain any difference you see.
+
+<div align="right"><a href="#top"><img src="https://img.shields.io/badge/%E2%96%B4_top-grey?style=flat-square" alt="back to top"></a></div>
 
 ---
 
@@ -703,6 +751,8 @@ y[j] = acc * s_x * s_w[j] + bias[j]                     back to 16-bit fixed poi
 - An explanation of where the INT8 speed-up comes from, and why it's smaller than the 4×
   increase in linear units.
 
+<div align="right"><a href="#top"><img src="https://img.shields.io/badge/%E2%96%B4_top-grey?style=flat-square" alt="back to top"></a></div>
+
 ---
 
 ## Part 4 (Bonus): Make it as fast as you can
@@ -733,6 +783,8 @@ it's valid**: show the cycle counts and the accuracy, and make the case that you
 are comparable to the original design. Convince the instructor and the TAs that your
 approach is sound and effective. The four fastest valid designs earn extra bonus points,
 ranked by speed.
+
+<div align="right"><a href="#top"><img src="https://img.shields.io/badge/%E2%96%B4_top-grey?style=flat-square" alt="back to top"></a></div>
 
 ---
 
@@ -820,3 +872,7 @@ Square brackets mark optional parts; leave the brackets out when you type a comm
 `<mask>`, `<checkpoint>` and `<scales>` are file names in `head_masks/`, `checkpoint/` and
 `quant/` (extension optional), or paths; see 0.7. Without a file name, `--int8` uses
 `quant/scales_ptq.npz`.
+
+---
+
+<div align="right"><a href="#top"><img src="https://img.shields.io/badge/%E2%96%B4_top-grey?style=flat-square" alt="back to top"></a></div>
