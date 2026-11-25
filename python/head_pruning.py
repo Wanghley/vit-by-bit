@@ -33,13 +33,11 @@ def head_importance(model, loader, device):
     batches = 0
     model.eval()
     for x, y in loader:
-        # TODO (1): accumulate the gradient magnitude of the loss w.r.t. the head gates
-        # HINT: compute the cross-entropy loss of this batch (move x and y to `device` first),
-        # HINT: take its gradient with respect to `mask` (torch.autograd.grad(loss, mask)
-        # HINT: returns a tuple), and add the absolute value to `importance`. One line for the
-        # HINT: loss, one for the accumulation.
-        raise NotImplementedError("TODO (1): accumulate the gradient magnitude of the loss w.r.t. the head gates")
-        batches += 1
+        x,y = x.to(device), y.to(device) # Move to device
+        loss = criterion(model(x), y) # Compute the loss
+        grad, = torch.autograd.grad(loss, mask, retain_graph=True) # Compute the gradient
+        importance += grad.abs() # Accumulate the gradient magnitude
+        batches += 1 # Increment the number of batches
     model.set_head_mask(None)
     importance = importance / batches
     # TODO (2): L2-normalize the importance scores within each block
