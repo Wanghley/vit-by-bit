@@ -19,3 +19,6 @@ data/mnist/MNIST/raw/train-*
 *.pyo
 *.pyd
 .env/
+
+# Quarto report files
+report/report_files
