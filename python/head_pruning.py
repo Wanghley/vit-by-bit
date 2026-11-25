@@ -40,11 +40,9 @@ def head_importance(model, loader, device):
         batches += 1 # Increment the number of batches
     model.set_head_mask(None)
     importance = importance / batches
-    # TODO (2): L2-normalize the importance scores within each block
-    # HINT: divide every row (one block) of `importance` by its L2 norm, so the four scores of
-    # HINT: a block have unit length, and store the result in `normalized` (same shape).
-    # HINT: Guard against division by zero (e.g. clamp_min(1e-12)). One line.
-    raise NotImplementedError("TODO (2): L2-normalize the importance scores within each block")
+
+    normalized = importance / importance.norm(p=2, dim=1, keepdim=True).clamp_min(1e-12)
+    
     return importance.cpu(), normalized.cpu()
 
 
