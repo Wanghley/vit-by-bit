@@ -27,7 +27,7 @@
 </div>
 
 > [!NOTE]
-> This README has the same content as `project_description.pdf` in this folder.
+> This README follows `project_description.pdf`; the experiment-runner section below is an additional convenience.
 
 ## Overview
 
@@ -94,6 +94,26 @@ python python/export_float_weights.py && python python/export_rtl_data.py --samp
 ```
 
 Expected result: `RESULT: PASS` and `latency_single_image = 4311 cycles`.
+
+### Experiment runner
+
+Run a PDF workflow from the project root and choose the experiment on the command line:
+
+```text
+python python/experiment.py list
+python python/experiment.py baseline
+python python/experiment.py pruning --prune 4
+python python/experiment.py pruning --prune 4 --fine-tune
+python python/experiment.py quantization --weights both
+python python/experiment.py combined --mask prune4 --weights both
+```
+
+The runner streams each command's output to the terminal and saves it in
+`results/experiments/<timestamp>_<experiment>/console.log`. Each run also contains a
+`run.json` command/status record, `summary.csv` with accuracy and cycle metrics, and an
+`artifacts/` directory with pruning CSVs/masks, quantization scales, or a fine-tuned model.
+Runs stop at the first failed command and retain partial output. To protect an existing
+generated mask, pruning requires `--overwrite-mask` before replacing `prune<N>.txt`.
 
 ---
 
