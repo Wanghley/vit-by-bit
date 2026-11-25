@@ -76,7 +76,10 @@ def main():
     # HINT: build a list `ranking` of tuples (normalized score as a float, block index l, head
     # HINT: index h) for all 6 x 4 heads, sorted in increasing order of the score; the loop below
     # HINT: unpacks it as (_, layer, head). The ranking is computed once, before pruning.
-    raise NotImplementedError("TODO (3): rank the 24 heads from least to most important")
+    
+    ranking = [(float(normalized[l, h]), l, h) for l in range(N_LAYERS) for h in range(N_HEADS)]
+    ranking.sort(key=lambda x: x[0])
+
 
     # Mask heads one at a time in ranking order and measure the accuracy after each step.
     mask = torch.ones(N_LAYERS, N_HEADS)
