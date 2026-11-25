@@ -10,3 +10,6 @@ data/*
 !data/mnist/
 data/mnist/MNIST/raw/*-ubyte
 data/mnist/MNIST/raw/train-*
+
+# MacOS files and directories
+*.DS_Store
