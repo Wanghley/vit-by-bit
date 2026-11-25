@@ -13,3 +13,9 @@ data/mnist/MNIST/raw/train-*
 
 # MacOS files and directories
 *.DS_Store
+
+# Conda environments
+*.pyc
+*.pyo
+*.pyd
+.env/
