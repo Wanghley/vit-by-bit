@@ -32,12 +32,10 @@ from vit_fixed import QLAYERS, QMAX, checkpoint_id, find_input, output_path, sho
 # Returns the weight scales of one layer as a numpy array with one value per output channel.
 def weight_scale(weight, per_channel):
     w = weight.detach().abs()          # shape [out_features][in_features]
-    # TODO (1): compute the symmetric INT8 weight scales
-    # HINT: per channel, the largest |w| of each row (output channel) must map to QMAX = 127;
-    # HINT: per tensor, use the largest |w| of the whole matrix and repeat it for every row.
-    # HINT: return a numpy array of length out_features (w.shape[0]); avoid zero scales
-    # HINT: (clamp_min). Two lines: the per-row maxima, then the scale.
-    raise NotImplementedError("TODO (1): compute the symmetric INT8 weight scales")
+    # Each row gets its own maximum for per-channel scaling; per-tensor uses one shared maximum.
+    maxima = w.max(dim=1).values if per_channel else w.max().expand(w.shape[0])
+    scales = maxima.clamp_min(1e-12) / QMAX
+    return scales.cpu().numpy()
 
 
 # Calibration observer, attached to a layer with register_forward_pre_hook: it is called with
@@ -48,10 +46,7 @@ class InputRange:
 
     def __call__(self, module, inputs):
         x = inputs[0].detach()
-        # TODO (2): update the running maximum of the input magnitude
-        # HINT: set self.max_abs to the larger of self.max_abs and max|x| of this batch, as a
-        # HINT: Python float (.item()). One line.
-        raise NotImplementedError("TODO (2): update the running maximum of the input magnitude")
+        self.max_abs = max(self.max_abs, x.abs().max().item())
 
 
 # The 30 quantized layers, as (name, nn.Linear) pairs; names match vit_fixed.QLAYERS.
@@ -95,11 +90,8 @@ def main():
 
     scales = {}
     for name, module in quantized_layers(model):
-        # TODO (3): the activation scale of this layer
-        # HINT: symmetric INT8, so the largest input magnitude seen during calibration
-        # HINT: (observers[name].max_abs) maps to QMAX = 127. Store the scale in
-        # HINT: scales[name + ".x_scale"] as a 0-d numpy array (np.array(value)). One line.
-        raise NotImplementedError("TODO (3): the activation scale of this layer")
+        # Scale the largest calibrated input magnitude to the symmetric INT8 maximum.
+        scales[name + ".x_scale"] = np.array(max(observers[name].max_abs, 1e-12) / QMAX)
         scales[name + ".w_scale"] = weight_scale(module.weight, not args.per_tensor_weights)
     out = output_path(args.out, "quant", ".npz")
     out.parent.mkdir(parents=True, exist_ok=True)
