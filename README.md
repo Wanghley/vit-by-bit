@@ -109,11 +109,14 @@ python python/experiment.py combined --mask prune4 --weights both
 ```
 
 The runner streams each command's output to the terminal and saves it in
-`results/experiments/<timestamp>_<experiment>/console.log`. Each run also contains a
-`run.json` command/status record, `summary.csv` with accuracy and cycle metrics, and an
-`artifacts/` directory with pruning CSVs/masks, quantization scales, or a fine-tuned model.
-Runs stop at the first failed command and retain partial output. To protect an existing
-generated mask, pruning requires `--overwrite-mask` before replacing `prune<N>.txt`.
+`results/experiments/<experiment>/<config>_<timestamp>/console.log` (grouped by experiment
+type, with mask, weights, fine-tuning, checkpoint, and sample overrides encoded in the folder
+name). Each run also contains a `run.json` command/status record, `summary.csv` with accuracy
+and cycle metrics, and an `artifacts/` directory with pruning CSVs/masks, quantization scales,
+or a fine-tuned model. Every completed run also refreshes `results/experiments/leaderboard.md`
+and `results/experiments/leaderboard.csv` (or run `python python/experiment.py table --write`).
+Runs stop at the first failed command and retain partial output. If pruning replaces an
+existing `prune<N>.txt`, the previous mask is copied into that run's `artifacts/pruning/`.
 
 ---
 
