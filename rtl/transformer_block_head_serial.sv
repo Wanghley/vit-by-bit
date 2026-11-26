@@ -5,35 +5,30 @@
 //   x   = x + Attention(LayerNorm1(x))
 //   out = x + FC2(GELU(FC1(LayerNorm2(x))))
 //
-// The block holds one image at a time and steps through a state machine. Every matrix
-// multiplication streams the T = 50 tokens through a compute unit, one token row per unit
-// per cycle; the cheap element-wise steps take a single cycle for the whole matrix:
+// The block holds one image at a time and steps through a state machine. A single shared
+// pool of 20,480 composable 16-bit / 4x8-bit multiplier bricks (81,920 signed 9x9 units,
+// fewer than the 21,056 16-bit-equivalent multipliers of dedicated per-layer arrays) is
+// time-multiplexed across Q/K/V, Q*K^T, P*V, FC1 and FC2; cheap element-wise steps take a
+// single cycle for the whole matrix:
 //
-//   state  computes                                                 cycles
-//   IDLE   accept the image (x, head mask)                          1
-//   LN1    LayerNorm1                                               1
-//   H1     Q_h, K_h, V_h: the 16 channels of head h        |        ceil(50 / LIN_UNITS)
-//   H2     S_h = Q_h * K_h^T / sqrt(16), one query row/cycle|        50
-//   H3     subtract the row maximum                         |  per   1
-//   H4     exp lookup and row sum                           |  kept  1
-//   H5     divide -> probabilities P_h                      |  head  1
-//   H6     context_h = P_h * V_h, one row per cycle,       |        50
+//   state  computes                                                 cycles (16b / INT8)
+//   IDLE   accept the image (x, head mask)                          1 / 1
+//   LN1    LayerNorm1                                               1 / 1
+//   H1     Q_h, K_h, V_h: the 16 channels of head h        |        9 / 2
+//   H2     S_h = Q_h * K_h^T / sqrt(16)                    |        13 / 2
+//   H3     subtract the row maximum                         |  per   1 / 1
+//   H4     exp lookup and row sum                           |  kept  1 / 1
+//   H5     divide -> probabilities P_h                      |  head  1 / 1
+//   H6     context_h = P_h * V_h,                          |        2 / 2
 //          written to context channels 16h .. 16h+15        |
-//   RES1   residual 1: x + context                                  1
-//   LN2    LayerNorm2                                               1
-//   FC1    FC1 (64 -> 128)                                          ceil(50 / LIN_UNITS)
-//   GELU   GELU                                                     1
-//   FC2    FC2 (128 -> 64)                                          ceil(50 / LIN_UNITS)
-//   RES2   residual 2                                               1
+//   RES1   residual 1: x + context                                  1 / 1
+//   LN2    LayerNorm2                                               1 / 1
+//   FC1    FC1 (64 -> 128)                                          25 / 5
+//   GELU   GELU                                                     1 / 1
+//   FC2    FC2 (128 -> 64)                                          25 / 5
+//   RES2   residual 2                                               1 / 1
 //   DONE   hold y until the next stage takes it                     1 (or more, while
 //                                                                     the next stage is busy)
-//
-// Linear layers (Q/K/V, FC1, FC2) use LIN_UNITS linear units (linear_row_unit.sv): one in
-// the 16-bit build, four in the LINEAR_INT8 build (see fixed_params.vh), so a linear layer
-// takes 50 or 13 cycles. The Q/K/V units compute only the 16 channels of the current head,
-// so H1 runs once per kept head. Q*K^T and P*V multiply activations by activations; they
-// are not quantized and use one unit in both builds. In the 16-bit build Q and K keep their
-// full-precision Q8.24 sums for Q*K^T; in the INT8 build they are Q4.12 values.
 //
 // Head pruning: H1 .. H6 run only for the heads head_mask keeps, in increasing order. A
 // pruned head is never visited: none of its projections, scores, softmax or context is
@@ -41,9 +36,9 @@
 // are all pruned goes from LN1 straight to RES1.
 //
 // Occupancy per image (cycles from accepting one image to accepting the next, when the next
-// stage is ready): 7 + 2 x ceil(50 / LIN_UNITS) + kept_heads x (103 + ceil(50 / LIN_UNITS)).
-//   16-bit build: 107 + 153 x kept_heads
-//   INT8 build:    33 + 116 x kept_heads
+// stage is ready):
+//   16-bit build: 57 + 27 x kept_heads
+//   INT8 build:   17 +  9 x kept_heads
 //
 // Handshake: an image is accepted when in_valid && in_ready (in_ready is high only in IDLE)
 // and passed on when out_valid && out_ready. head_mask is sampled when the image is
@@ -106,7 +101,23 @@ module transformer_block_head_serial (
     localparam int HSUM_W = `T * 32;
     // A head index, plus the value HEADS meaning "no further head".
     localparam int HIDX_W = $clog2(`HEADS + 1);
-    localparam int U = `LIN_UNITS;
+    // Shared composable multiplier pool: 20,480 16-bit-equivalent bricks = 81,920 signed
+    // 9x9 multipliers (< 21,056 16-bit-equivalent multipliers in the unshared baseline).
+    localparam int N_BRICKS = 20480;
+    localparam int N_MUL9   = 4 * N_BRICKS;
+`ifdef LINEAR_INT8
+    localparam int H1_ROWS  = 25;
+    localparam int H2_ROWS  = 25;
+    localparam int H6_ROWS  = 25;
+    localparam int FC1_ROWS = 10;
+    localparam int FC2_ROWS = 10;
+`else
+    localparam int H1_ROWS  = 6;
+    localparam int H2_ROWS  = 4;
+    localparam int H6_ROWS  = 25;
+    localparam int FC1_ROWS = 2;
+    localparam int FC2_ROWS = 2;
+`endif
 
     `include "fixed_math.vh"
     `include "exp_lut.vh"
@@ -152,12 +163,12 @@ module transformer_block_head_serial (
     logic signed [`MAT_T_D_W-1:0] y_r;
 
     logic signed [`MAT_T_D_W-1:0] norm1_comb;
-    logic signed [`T*`SCORE_WIDTH-1:0] score_row_comb;      // one query row of S_h
+    logic signed [`T*`SCORE_WIDTH-1:0] score_rows_comb [0:H2_ROWS-1];
     logic signed [HA_W-1:0]       centered_h_comb;
     logic signed [HA_W-1:0]       exp_h_comb;
     logic [HSUM_W-1:0]            sum_exp_h_comb;
     logic signed [HA_W-1:0]       prob_h_comb;
-    logic signed [`HEAD_DIM*`WIDTH-1:0] ctx_row_comb;       // one row of context_h
+    logic signed [`HEAD_DIM*`WIDTH-1:0] ctx_rows_comb [0:H6_ROWS-1];
     logic signed [`MAT_T_D_W-1:0] att_out_comb;
     logic signed [`MAT_T_D_W-1:0] norm2_comb;
     logic signed [`MAT_T_DFF_W-1:0] gelu_comb;
@@ -176,63 +187,570 @@ module transformer_block_head_serial (
     assign y_flat       = y_r;
     assign busy         = (state != S_IDLE);
 
-    // ------------------------------------------------------------------ linear units
-    // Unit u handles token row tok + u this cycle (row 0 when that is past the last token;
-    // its result is then not stored).
-    logic [6:0] lin_row [U];
-    logic signed [`HEAD_DIM*64-1:0]     q_row_full [U];
-    logic signed [`HEAD_DIM*64-1:0]     k_row_full [U];
-    logic signed [`HEAD_DIM*`WIDTH-1:0] v_row      [U];
-    logic signed [`DFF*`WIDTH-1:0]      fc1_row    [U];
-    logic signed [`D*`WIDTH-1:0]        fc2_row    [U];
+    // ------------------------------------------------------------------ shared multiplier pool & balanced adder trees
+    function automatic logic signed [63:0] unpack_prod16(
+        input logic signed [17:0] p0,
+        input logic signed [17:0] p1,
+        input logic signed [17:0] p2,
+        input logic signed [17:0] p3
+    );
+        logic signed [63:0] s0, s1, s2, s3;
+        s0 = $signed({{46{p0[17]}}, p0});
+        s1 = $signed({{46{p1[17]}}, p1});
+        s2 = $signed({{46{p2[17]}}, p2});
+        s3 = $signed({{46{p3[17]}}, p3});
+        unpack_prod16 = (s0 <<< 16) + ((s1 + s2) <<< 8) + s3;
+    endfunction
 
-    generate
-        for (genvar u = 0; u < U; u = u + 1) begin : g_lin
-            assign lin_row[u] = (int'(tok) + u < `T) ? 7'(int'(tok) + u) : 7'd0;
-
-            // H1: the 16 channels of head h_cur of Q, K and V for one token.
-            linear_row_unit #(.IN_DIM(`D), .OUT_DIM(`HEAD_DIM), .W_ROWS(`D)) u_q (
-                .x_row(norm1_r[int'(lin_row[u])*`D*`WIDTH +: `D*`WIDTH]), .row_base(16'(base_d)),
-                .w_flat(wq_flat), .b_flat(bq_flat), .w8_flat(wq8_flat), .x_mult(xm_q), .y_mult_flat(ym_q_flat),
-                .y_full_row(q_row_full[u]), .y_row());
-            linear_row_unit #(.IN_DIM(`D), .OUT_DIM(`HEAD_DIM), .W_ROWS(`D)) u_k (
-                .x_row(norm1_r[int'(lin_row[u])*`D*`WIDTH +: `D*`WIDTH]), .row_base(16'(base_d)),
-                .w_flat(wk_flat), .b_flat(bk_flat), .w8_flat(wk8_flat), .x_mult(xm_k), .y_mult_flat(ym_k_flat),
-                .y_full_row(k_row_full[u]), .y_row());
-            linear_row_unit #(.IN_DIM(`D), .OUT_DIM(`HEAD_DIM), .W_ROWS(`D)) u_v (
-                .x_row(norm1_r[int'(lin_row[u])*`D*`WIDTH +: `D*`WIDTH]), .row_base(16'(base_d)),
-                .w_flat(wv_flat), .b_flat(bv_flat), .w8_flat(wv8_flat), .x_mult(xm_v), .y_mult_flat(ym_v_flat),
-                .y_full_row(), .y_row(v_row[u]));
-
-            // FC1 and FC2 for one token.
-            linear_row_unit #(.IN_DIM(`D), .OUT_DIM(`DFF), .W_ROWS(`DFF)) u_fc1 (
-                .x_row(norm2_r[int'(lin_row[u])*`D*`WIDTH +: `D*`WIDTH]), .row_base(16'd0),
-                .w_flat(fc1_w_flat), .b_flat(fc1_b_flat), .w8_flat(fc1_w8_flat), .x_mult(xm_fc1), .y_mult_flat(ym_fc1_flat),
-                .y_full_row(), .y_row(fc1_row[u]));
-            linear_row_unit #(.IN_DIM(`DFF), .OUT_DIM(`D), .W_ROWS(`D)) u_fc2 (
-                .x_row(gelu_r[int'(lin_row[u])*`DFF*`WIDTH +: `DFF*`WIDTH]), .row_base(16'd0),
-                .w_flat(fc2_w_flat), .b_flat(fc2_b_flat), .w8_flat(fc2_w8_flat), .x_mult(xm_fc2), .y_mult_flat(ym_fc2_flat),
-                .y_full_row(), .y_row(fc2_row[u]));
+    function automatic logic signed [63:0] tree_sum_16(
+        input logic signed [63:0] terms [0:`HEAD_DIM-1]
+    );
+        localparam int N = `HEAD_DIM;
+        localparam int L = $clog2(N);
+        logic signed [63:0] tree [0:L][0:N-1];
+        for (int d = 0; d < N; d = d + 1)
+            tree[0][d] = terms[d];
+        for (int lvl = 0; lvl < L; lvl = lvl + 1) begin
+            for (int d = 0; d < N; d = d + 1)
+                tree[lvl + 1][d] = 64'sd0;
+            for (int k = 0; k < N / 2; k = k + 1)
+                if (2*k + 1 < ((N + (1 << lvl) - 1) >> lvl))
+                    tree[lvl + 1][k] = tree[lvl][2*k] + tree[lvl][2*k + 1];
+            for (int k = 0; k < (N + 1) / 2; k = k + 1)
+                if (2*k == (((N + (1 << lvl) - 1) >> lvl) - 1))
+                    tree[lvl + 1][k] = tree[lvl][2*k];
         end
-    endgenerate
+        tree_sum_16 = tree[L][0];
+    endfunction
 
-    // ------------------------------------------------------------------ attention units
-    // H2: query row tok of S_h: S_h[tok][j] = sum of Q_h[tok][c] * K_h[j][c] over the 16
-    //   channels c. Q8.24 * Q8.24 is Q16.48: >>> 36 gives Q4.12, >>> 2 divides by
-    //   sqrt(HEAD_DIM) = 4. The result is saturated to 32 bit.
+    function automatic logic signed [63:0] tree_sum_50(
+        input logic signed [63:0] terms [0:`T-1]
+    );
+        localparam int N = `T;
+        localparam int L = $clog2(N);
+        logic signed [63:0] tree [0:L][0:N-1];
+        for (int d = 0; d < N; d = d + 1)
+            tree[0][d] = terms[d];
+        for (int lvl = 0; lvl < L; lvl = lvl + 1) begin
+            for (int d = 0; d < N; d = d + 1)
+                tree[lvl + 1][d] = 64'sd0;
+            for (int k = 0; k < N / 2; k = k + 1)
+                if (2*k + 1 < ((N + (1 << lvl) - 1) >> lvl))
+                    tree[lvl + 1][k] = tree[lvl][2*k] + tree[lvl][2*k + 1];
+            for (int k = 0; k < (N + 1) / 2; k = k + 1)
+                if (2*k == (((N + (1 << lvl) - 1) >> lvl) - 1))
+                    tree[lvl + 1][k] = tree[lvl][2*k];
+        end
+        tree_sum_50 = tree[L][0];
+    endfunction
+
+    function automatic logic signed [63:0] tree_sum_64(
+        input logic signed [63:0] terms [0:`D-1]
+    );
+        localparam int N = `D;
+        localparam int L = $clog2(N);
+        logic signed [63:0] tree [0:L][0:N-1];
+        for (int d = 0; d < N; d = d + 1)
+            tree[0][d] = terms[d];
+        for (int lvl = 0; lvl < L; lvl = lvl + 1) begin
+            for (int d = 0; d < N; d = d + 1)
+                tree[lvl + 1][d] = 64'sd0;
+            for (int k = 0; k < N / 2; k = k + 1)
+                if (2*k + 1 < ((N + (1 << lvl) - 1) >> lvl))
+                    tree[lvl + 1][k] = tree[lvl][2*k] + tree[lvl][2*k + 1];
+            for (int k = 0; k < (N + 1) / 2; k = k + 1)
+                if (2*k == (((N + (1 << lvl) - 1) >> lvl) - 1))
+                    tree[lvl + 1][k] = tree[lvl][2*k];
+        end
+        tree_sum_64 = tree[L][0];
+    endfunction
+
+    function automatic logic signed [63:0] tree_sum_128(
+        input logic signed [63:0] terms [0:`DFF-1]
+    );
+        localparam int N = `DFF;
+        localparam int L = $clog2(N);
+        logic signed [63:0] tree [0:L][0:N-1];
+        for (int d = 0; d < N; d = d + 1)
+            tree[0][d] = terms[d];
+        for (int lvl = 0; lvl < L; lvl = lvl + 1) begin
+            for (int d = 0; d < N; d = d + 1)
+                tree[lvl + 1][d] = 64'sd0;
+            for (int k = 0; k < N / 2; k = k + 1)
+                if (2*k + 1 < ((N + (1 << lvl) - 1) >> lvl))
+                    tree[lvl + 1][k] = tree[lvl][2*k] + tree[lvl][2*k + 1];
+            for (int k = 0; k < (N + 1) / 2; k = k + 1)
+                if (2*k == (((N + (1 << lvl) - 1) >> lvl) - 1))
+                    tree[lvl + 1][k] = tree[lvl][2*k];
+        end
+        tree_sum_128 = tree[L][0];
+    endfunction
+
+`ifdef LINEAR_INT8
+    function automatic logic signed [7:0] quantize_int8(
+        input logic signed [`WIDTH-1:0] x_val,
+        input logic [31:0]              x_mult_val
+    );
+        logic signed [63:0] xv, xm, t;
+        xv = $signed(x_val);
+        xm = $signed({32'd0, x_mult_val});
+        t  = (xv * xm + (64'sd1 <<< (`QSHIFT - 1))) >>> `QSHIFT;
+        if (t > 64'sd127)
+            t = 64'sd127;
+        else if (t < -64'sd127)
+            t = -64'sd127;
+        quantize_int8 = t[7:0];
+    endfunction
+
+    function automatic logic signed [`WIDTH-1:0] rescale_int8(
+        input logic signed [63:0]       acc,
+        input logic [31:0]              y_mult_val,
+        input logic signed [`WIDTH-1:0] b_val
+    );
+        logic signed [63:0] ym, bv, y;
+        ym = $signed({32'd0, y_mult_val});
+        bv = $signed(b_val);
+        y  = ((acc * ym + (64'sd1 <<< (`QSHIFT - 1))) >>> `QSHIFT) + bv;
+        rescale_int8 = sat16(y);
+    endfunction
+`endif
+
+    logic signed [8:0]                  mul_a       [0:N_MUL9-1];
+    logic signed [8:0]                  mul_b       [0:N_MUL9-1];
+    logic signed [17:0]                 mul_p       [0:N_MUL9-1];
+
+    logic signed [`HEAD_DIM*64-1:0]     q_row_full  [0:H1_ROWS-1];
+    logic signed [`HEAD_DIM*64-1:0]     k_row_full  [0:H1_ROWS-1];
+    logic signed [`HEAD_DIM*`WIDTH-1:0] v_row       [0:H1_ROWS-1];
+    logic signed [`DFF*`WIDTH-1:0]      fc1_row     [0:FC1_ROWS-1];
+    logic signed [`D*`WIDTH-1:0]        fc2_row     [0:FC2_ROWS-1];
+
+    // Stage 1 of shared pool: state-controlled operand multiplexer into mul_a / mul_b.
     always_comb begin
-        logic signed [63:0] score_acc, qv, kv;
-        score_row_comb = '0;
-        for (int j = 0; j < `T; j = j + 1) begin
-            score_acc = 64'sd0;
-            for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
-                qv = `ELEM_W(q_h_r, int'(tok)*`HEAD_DIM+c, 64);
-                kv = `ELEM_W(k_h_r, j*`HEAD_DIM+c, 64);
-                score_acc = score_acc + qv * kv;
-            end
-            `ELEM_W(score_row_comb, j, `SCORE_WIDTH) = sat32((score_acc >>> 36) >>> 2);
+        for (int m = 0; m < N_MUL9; m = m + 1) begin
+            mul_a[m] = 9'sd0;
+            mul_b[m] = 9'sd0;
         end
+
+        case (state)
+            S_H1_QKV: begin
+                for (int r = 0; r < H1_ROWS; r = r + 1) begin
+                    automatic int row_idx;
+                    row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+`ifdef LINEAR_INT8
+                    begin
+                        automatic logic signed [7:0] xq_q [0:`D-1];
+                        automatic logic signed [7:0] xq_k [0:`D-1];
+                        automatic logic signed [7:0] xq_v [0:`D-1];
+                        for (int d = 0; d < `D; d = d + 1) begin
+                            automatic logic signed [`WIDTH-1:0] xv16;
+                            xv16    = $signed(`ELEM(norm1_r, row_idx*`D + d));
+                            xq_q[d] = quantize_int8(xv16, xm_q);
+                            xq_k[d] = quantize_int8(xv16, xm_k);
+                            xq_v[d] = quantize_int8(xv16, xm_v);
+                        end
+                        for (int j = 0; j < `HEAD_DIM; j = j + 1) begin
+                            automatic int ch;
+                            ch = base_d + j;
+                            for (int d = 0; d < `D; d = d + 1) begin
+                                automatic int idx_q, idx_k, idx_v;
+                                automatic logic signed [7:0] wq8, wk8, wv8;
+                                idx_q = ((r * 3 + 0) * `HEAD_DIM + j) * `D + d;
+                                idx_k = ((r * 3 + 1) * `HEAD_DIM + j) * `D + d;
+                                idx_v = ((r * 3 + 2) * `HEAD_DIM + j) * `D + d;
+                                wq8 = $signed(`ELEM_W(wq8_flat, ch*`D + d, 8));
+                                wk8 = $signed(`ELEM_W(wk8_flat, ch*`D + d, 8));
+                                wv8 = $signed(`ELEM_W(wv8_flat, ch*`D + d, 8));
+                                mul_a[idx_q] = {xq_q[d][7], xq_q[d]};
+                                mul_b[idx_q] = {wq8[7], wq8};
+                                mul_a[idx_k] = {xq_k[d][7], xq_k[d]};
+                                mul_b[idx_k] = {wk8[7], wk8};
+                                mul_a[idx_v] = {xq_v[d][7], xq_v[d]};
+                                mul_b[idx_v] = {wv8[7], wv8};
+                            end
+                        end
+                    end
+`else
+                    for (int j = 0; j < `HEAD_DIM; j = j + 1) begin
+                        automatic int ch;
+                        ch = base_d + j;
+                        for (int d = 0; d < `D; d = d + 1) begin
+                            automatic int m_q, m_k, m_v;
+                            automatic logic signed [15:0] xv16, wq16, wk16, wv16;
+                            xv16 = $signed(`ELEM(norm1_r, row_idx*`D + d));
+                            wq16 = $signed(`ELEM(wq_flat, ch*`D + d));
+                            wk16 = $signed(`ELEM(wk_flat, ch*`D + d));
+                            wv16 = $signed(`ELEM(wv_flat, ch*`D + d));
+                            m_q = 4 * (((r * 3 + 0) * `HEAD_DIM + j) * `D + d);
+                            m_k = 4 * (((r * 3 + 1) * `HEAD_DIM + j) * `D + d);
+                            m_v = 4 * (((r * 3 + 2) * `HEAD_DIM + j) * `D + d);
+                            mul_a[m_q + 0] = {xv16[15], xv16[15:8]}; mul_b[m_q + 0] = {wq16[15], wq16[15:8]};
+                            mul_a[m_q + 1] = {xv16[15], xv16[15:8]}; mul_b[m_q + 1] = {1'b0,     wq16[7:0]};
+                            mul_a[m_q + 2] = {1'b0,     xv16[7:0]};  mul_b[m_q + 2] = {wq16[15], wq16[15:8]};
+                            mul_a[m_q + 3] = {1'b0,     xv16[7:0]};  mul_b[m_q + 3] = {1'b0,     wq16[7:0]};
+
+                            mul_a[m_k + 0] = {xv16[15], xv16[15:8]}; mul_b[m_k + 0] = {wk16[15], wk16[15:8]};
+                            mul_a[m_k + 1] = {xv16[15], xv16[15:8]}; mul_b[m_k + 1] = {1'b0,     wk16[7:0]};
+                            mul_a[m_k + 2] = {1'b0,     xv16[7:0]};  mul_b[m_k + 2] = {wk16[15], wk16[15:8]};
+                            mul_a[m_k + 3] = {1'b0,     xv16[7:0]};  mul_b[m_k + 3] = {1'b0,     wk16[7:0]};
+
+                            mul_a[m_v + 0] = {xv16[15], xv16[15:8]}; mul_b[m_v + 0] = {wv16[15], wv16[15:8]};
+                            mul_a[m_v + 1] = {xv16[15], xv16[15:8]}; mul_b[m_v + 1] = {1'b0,     wv16[7:0]};
+                            mul_a[m_v + 2] = {1'b0,     xv16[7:0]};  mul_b[m_v + 2] = {wv16[15], wv16[15:8]};
+                            mul_a[m_v + 3] = {1'b0,     xv16[7:0]};  mul_b[m_v + 3] = {1'b0,     wv16[7:0]};
+                        end
+                    end
+`endif
+                end
+            end
+
+            S_H2_SCORE: begin
+                for (int r = 0; r < H2_ROWS; r = r + 1) begin
+                    automatic int row_idx;
+                    row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+                    for (int j = 0; j < `T; j = j + 1) begin
+                        for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
+                            automatic logic signed [63:0] qv64, kv64;
+                            qv64 = `ELEM_W(q_h_r, row_idx*`HEAD_DIM + c, 64);
+                            kv64 = `ELEM_W(k_h_r, j*`HEAD_DIM + c, 64);
+`ifdef LINEAR_INT8
+                            begin
+                                automatic int m_base;
+                                automatic logic signed [15:0] q16, k16;
+                                q16 = qv64[`FRAC + `WIDTH - 1 : `FRAC];
+                                k16 = kv64[`FRAC + `WIDTH - 1 : `FRAC];
+                                m_base = 4 * ((r * `T + j) * `HEAD_DIM + c);
+                                mul_a[m_base + 0] = {q16[15], q16[15:8]}; mul_b[m_base + 0] = {k16[15], k16[15:8]};
+                                mul_a[m_base + 1] = {q16[15], q16[15:8]}; mul_b[m_base + 1] = {1'b0,    k16[7:0]};
+                                mul_a[m_base + 2] = {1'b0,    q16[7:0]};  mul_b[m_base + 2] = {k16[15], k16[15:8]};
+                                mul_a[m_base + 3] = {1'b0,    q16[7:0]};  mul_b[m_base + 3] = {1'b0,    k16[7:0]};
+                            end
+`else
+                            begin
+                                automatic int m_base;
+                                m_base = ((r * `T + j) * `HEAD_DIM + c) * 25;
+                                for (int u = 0; u < 5; u = u + 1) begin
+                                    automatic logic signed [8:0] qa;
+                                    qa = (u == 4) ? {qv64[39], qv64[39:32]} : {1'b0, qv64[u*8 +: 8]};
+                                    for (int v = 0; v < 5; v = v + 1) begin
+                                        automatic logic signed [8:0] kb;
+                                        kb = (v == 4) ? {kv64[39], kv64[39:32]} : {1'b0, kv64[v*8 +: 8]};
+                                        mul_a[m_base + u*5 + v] = qa;
+                                        mul_b[m_base + u*5 + v] = kb;
+                                    end
+                                end
+                            end
+`endif
+                        end
+                    end
+                end
+            end
+
+            S_H6_PV: begin
+                for (int r = 0; r < H6_ROWS; r = r + 1) begin
+                    automatic int row_idx;
+                    row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+                    for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
+                        for (int t = 0; t < `T; t = t + 1) begin
+                            automatic int m_base;
+                            automatic logic signed [15:0] p16, v16;
+                            p16 = $signed(`ELEM(prob_h_r, row_idx*`T + t));
+                            v16 = $signed(`ELEM(v_h_r, t*`HEAD_DIM + c));
+                            m_base = 4 * ((r * `HEAD_DIM + c) * `T + t);
+                            mul_a[m_base + 0] = {p16[15], p16[15:8]}; mul_b[m_base + 0] = {v16[15], v16[15:8]};
+                            mul_a[m_base + 1] = {p16[15], p16[15:8]}; mul_b[m_base + 1] = {1'b0,    v16[7:0]};
+                            mul_a[m_base + 2] = {1'b0,    p16[7:0]};  mul_b[m_base + 2] = {v16[15], v16[15:8]};
+                            mul_a[m_base + 3] = {1'b0,    p16[7:0]};  mul_b[m_base + 3] = {1'b0,    v16[7:0]};
+                        end
+                    end
+                end
+            end
+
+            S_FC1: begin
+                for (int r = 0; r < FC1_ROWS; r = r + 1) begin
+                    automatic int row_idx;
+                    row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+`ifdef LINEAR_INT8
+                    begin
+                        automatic logic signed [7:0] xq [0:`D-1];
+                        for (int d = 0; d < `D; d = d + 1)
+                            xq[d] = quantize_int8($signed(`ELEM(norm2_r, row_idx*`D + d)), xm_fc1);
+                        for (int j = 0; j < `DFF; j = j + 1) begin
+                            for (int d = 0; d < `D; d = d + 1) begin
+                                automatic int idx;
+                                automatic logic signed [7:0] w8;
+                                idx = (r * `DFF + j) * `D + d;
+                                w8  = $signed(`ELEM_W(fc1_w8_flat, j*`D + d, 8));
+                                mul_a[idx] = {xq[d][7], xq[d]};
+                                mul_b[idx] = {w8[7], w8};
+                            end
+                        end
+                    end
+`else
+                    for (int j = 0; j < `DFF; j = j + 1) begin
+                        for (int d = 0; d < `D; d = d + 1) begin
+                            automatic int m_base;
+                            automatic logic signed [15:0] xv16, w16;
+                            xv16 = $signed(`ELEM(norm2_r, row_idx*`D + d));
+                            w16  = $signed(`ELEM(fc1_w_flat, j*`D + d));
+                            m_base = 4 * ((r * `DFF + j) * `D + d);
+                            mul_a[m_base + 0] = {xv16[15], xv16[15:8]}; mul_b[m_base + 0] = {w16[15], w16[15:8]};
+                            mul_a[m_base + 1] = {xv16[15], xv16[15:8]}; mul_b[m_base + 1] = {1'b0,     w16[7:0]};
+                            mul_a[m_base + 2] = {1'b0,     xv16[7:0]};  mul_b[m_base + 2] = {w16[15], w16[15:8]};
+                            mul_a[m_base + 3] = {1'b0,     xv16[7:0]};  mul_b[m_base + 3] = {1'b0,     w16[7:0]};
+                        end
+                    end
+`endif
+                end
+            end
+
+            S_FC2: begin
+                for (int r = 0; r < FC2_ROWS; r = r + 1) begin
+                    automatic int row_idx;
+                    row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+`ifdef LINEAR_INT8
+                    begin
+                        automatic logic signed [7:0] xq [0:`DFF-1];
+                        for (int d = 0; d < `DFF; d = d + 1)
+                            xq[d] = quantize_int8($signed(`ELEM(gelu_r, row_idx*`DFF + d)), xm_fc2);
+                        for (int j = 0; j < `D; j = j + 1) begin
+                            for (int d = 0; d < `DFF; d = d + 1) begin
+                                automatic int idx;
+                                automatic logic signed [7:0] w8;
+                                idx = (r * `D + j) * `DFF + d;
+                                w8  = $signed(`ELEM_W(fc2_w8_flat, j*`DFF + d, 8));
+                                mul_a[idx] = {xq[d][7], xq[d]};
+                                mul_b[idx] = {w8[7], w8};
+                            end
+                        end
+                    end
+`else
+                    for (int j = 0; j < `D; j = j + 1) begin
+                        for (int d = 0; d < `DFF; d = d + 1) begin
+                            automatic int m_base;
+                            automatic logic signed [15:0] xv16, w16;
+                            xv16 = $signed(`ELEM(gelu_r, row_idx*`DFF + d));
+                            w16  = $signed(`ELEM(fc2_w_flat, j*`DFF + d));
+                            m_base = 4 * ((r * `D + j) * `DFF + d);
+                            mul_a[m_base + 0] = {xv16[15], xv16[15:8]}; mul_b[m_base + 0] = {w16[15], w16[15:8]};
+                            mul_a[m_base + 1] = {xv16[15], xv16[15:8]}; mul_b[m_base + 1] = {1'b0,     w16[7:0]};
+                            mul_a[m_base + 2] = {1'b0,     xv16[7:0]};  mul_b[m_base + 2] = {w16[15], w16[15:8]};
+                            mul_a[m_base + 3] = {1'b0,     xv16[7:0]};  mul_b[m_base + 3] = {1'b0,     w16[7:0]};
+                        end
+                    end
+`endif
+                end
+            end
+
+            default: ;
+        endcase
     end
+
+    // Stage 2 of shared pool: the single physical array of 81,920 signed 9x9 multipliers.
+    always_comb begin
+        for (int m = 0; m < N_MUL9; m = m + 1)
+            mul_p[m] = mul_a[m] * mul_b[m];
+    end
+
+    // Stage 3 of shared pool: balanced adder-tree reductions and post-accumulation scaling.
+    always_comb begin
+        for (int r = 0; r < H1_ROWS; r = r + 1) begin
+            q_row_full[r] = '0;
+            k_row_full[r] = '0;
+            v_row[r]      = '0;
+        end
+        for (int r = 0; r < H2_ROWS; r = r + 1)
+            score_rows_comb[r] = '0;
+        for (int r = 0; r < H6_ROWS; r = r + 1)
+            ctx_rows_comb[r] = '0;
+        for (int r = 0; r < FC1_ROWS; r = r + 1)
+            fc1_row[r] = '0;
+        for (int r = 0; r < FC2_ROWS; r = r + 1)
+            fc2_row[r] = '0;
+
+        case (state)
+            S_H1_QKV: begin
+                for (int r = 0; r < H1_ROWS; r = r + 1) begin
+                    for (int j = 0; j < `HEAD_DIM; j = j + 1) begin
+                        automatic int ch;
+                        automatic logic signed [63:0] terms_q [0:`D-1];
+                        automatic logic signed [63:0] terms_k [0:`D-1];
+                        automatic logic signed [63:0] terms_v [0:`D-1];
+                        automatic logic signed [63:0] acc_q, acc_k, acc_v;
+                        ch = base_d + j;
+`ifdef LINEAR_INT8
+                        for (int d = 0; d < `D; d = d + 1) begin
+                            automatic logic signed [17:0] pq, pk, pv;
+                            pq = mul_p[((r * 3 + 0) * `HEAD_DIM + j) * `D + d];
+                            pk = mul_p[((r * 3 + 1) * `HEAD_DIM + j) * `D + d];
+                            pv = mul_p[((r * 3 + 2) * `HEAD_DIM + j) * `D + d];
+                            terms_q[d] = $signed({{46{pq[17]}}, pq});
+                            terms_k[d] = $signed({{46{pk[17]}}, pk});
+                            terms_v[d] = $signed({{46{pv[17]}}, pv});
+                        end
+                        begin
+                            automatic logic signed [`WIDTH-1:0] y16_q, y16_k, y16_v;
+                            acc_q = tree_sum_64(terms_q);
+                            acc_k = tree_sum_64(terms_k);
+                            acc_v = tree_sum_64(terms_v);
+                            y16_q = rescale_int8(acc_q, `ELEM_W(ym_q_flat, ch, 32), $signed(`ELEM(bq_flat, ch)));
+                            y16_k = rescale_int8(acc_k, `ELEM_W(ym_k_flat, ch, 32), $signed(`ELEM(bk_flat, ch)));
+                            y16_v = rescale_int8(acc_v, `ELEM_W(ym_v_flat, ch, 32), $signed(`ELEM(bv_flat, ch)));
+                            `ELEM_W(q_row_full[r], j, 64) = $signed({{48{y16_q[15]}}, y16_q}) <<< `FRAC;
+                            `ELEM_W(k_row_full[r], j, 64) = $signed({{48{y16_k[15]}}, y16_k}) <<< `FRAC;
+                            `ELEM(v_row[r], j)            = y16_v;
+                        end
+`else
+                        for (int d = 0; d < `D; d = d + 1) begin
+                            automatic int m_q, m_k, m_v;
+                            m_q = 4 * (((r * 3 + 0) * `HEAD_DIM + j) * `D + d);
+                            m_k = 4 * (((r * 3 + 1) * `HEAD_DIM + j) * `D + d);
+                            m_v = 4 * (((r * 3 + 2) * `HEAD_DIM + j) * `D + d);
+                            terms_q[d] = unpack_prod16(mul_p[m_q + 0], mul_p[m_q + 1], mul_p[m_q + 2], mul_p[m_q + 3]);
+                            terms_k[d] = unpack_prod16(mul_p[m_k + 0], mul_p[m_k + 1], mul_p[m_k + 2], mul_p[m_k + 3]);
+                            terms_v[d] = unpack_prod16(mul_p[m_v + 0], mul_p[m_v + 1], mul_p[m_v + 2], mul_p[m_v + 3]);
+                        end
+                        begin
+                            automatic logic signed [63:0] bq64, bk64, bv64;
+                            bq64  = $signed(`ELEM(bq_flat, ch));
+                            bk64  = $signed(`ELEM(bk_flat, ch));
+                            bv64  = $signed(`ELEM(bv_flat, ch));
+                            acc_q = tree_sum_64(terms_q) + (bq64 <<< `FRAC);
+                            acc_k = tree_sum_64(terms_k) + (bk64 <<< `FRAC);
+                            acc_v = tree_sum_64(terms_v) + (bv64 <<< `FRAC);
+                            `ELEM_W(q_row_full[r], j, 64) = acc_q;
+                            `ELEM_W(k_row_full[r], j, 64) = acc_k;
+                            `ELEM(v_row[r], j)            = sat16(acc_v >>> `FRAC);
+                        end
+`endif
+                    end
+                end
+            end
+
+            S_H2_SCORE: begin
+                for (int r = 0; r < H2_ROWS; r = r + 1) begin
+                    for (int j = 0; j < `T; j = j + 1) begin
+                        automatic logic signed [63:0] terms_c [0:`HEAD_DIM-1];
+                        automatic logic signed [63:0] score_acc;
+                        for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
+`ifdef LINEAR_INT8
+                            automatic int m_base;
+                            m_base = 4 * ((r * `T + j) * `HEAD_DIM + c);
+                            terms_c[c] = unpack_prod16(
+                                mul_p[m_base + 0], mul_p[m_base + 1],
+                                mul_p[m_base + 2], mul_p[m_base + 3]
+                            ) <<< (2 * `FRAC);
+`else
+                            automatic int m_base;
+                            automatic logic signed [63:0] p40;
+                            m_base = ((r * `T + j) * `HEAD_DIM + c) * 25;
+                            p40 = 64'sd0;
+                            for (int u = 0; u < 5; u = u + 1) begin
+                                for (int v = 0; v < 5; v = v + 1) begin
+                                    if (u + v < 8) begin
+                                        automatic logic signed [17:0] p_uv;
+                                        automatic logic signed [63:0] p_ext;
+                                        p_uv  = mul_p[m_base + u*5 + v];
+                                        p_ext = $signed({{46{p_uv[17]}}, p_uv});
+                                        p40   = p40 + (p_ext <<< (8 * (u + v)));
+                                    end
+                                end
+                            end
+                            terms_c[c] = p40;
+`endif
+                        end
+                        score_acc = tree_sum_16(terms_c);
+                        `ELEM_W(score_rows_comb[r], j, `SCORE_WIDTH) = sat32((score_acc >>> 36) >>> 2);
+                    end
+                end
+            end
+
+            S_H6_PV: begin
+                for (int r = 0; r < H6_ROWS; r = r + 1) begin
+                    for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
+                        automatic logic signed [63:0] terms_t [0:`T-1];
+                        automatic logic signed [63:0] acc_pv;
+                        for (int t = 0; t < `T; t = t + 1) begin
+                            automatic int m_base;
+                            m_base = 4 * ((r * `HEAD_DIM + c) * `T + t);
+                            terms_t[t] = unpack_prod16(
+                                mul_p[m_base + 0], mul_p[m_base + 1],
+                                mul_p[m_base + 2], mul_p[m_base + 3]
+                            );
+                        end
+                        acc_pv = tree_sum_50(terms_t);
+                        `ELEM(ctx_rows_comb[r], c) = sat16(acc_pv >>> `FRAC);
+                    end
+                end
+            end
+
+            S_FC1: begin
+                for (int r = 0; r < FC1_ROWS; r = r + 1) begin
+                    for (int j = 0; j < `DFF; j = j + 1) begin
+                        automatic logic signed [63:0] terms_d [0:`D-1];
+                        automatic logic signed [63:0] acc;
+`ifdef LINEAR_INT8
+                        for (int d = 0; d < `D; d = d + 1) begin
+                            automatic logic signed [17:0] p;
+                            p = mul_p[(r * `DFF + j) * `D + d];
+                            terms_d[d] = $signed({{46{p[17]}}, p});
+                        end
+                        acc = tree_sum_64(terms_d);
+                        `ELEM(fc1_row[r], j) = rescale_int8(acc, `ELEM_W(ym_fc1_flat, j, 32), $signed(`ELEM(fc1_b_flat, j)));
+`else
+                        automatic logic signed [63:0] bv64;
+                        for (int d = 0; d < `D; d = d + 1) begin
+                            automatic int m_base;
+                            m_base = 4 * ((r * `DFF + j) * `D + d);
+                            terms_d[d] = unpack_prod16(
+                                mul_p[m_base + 0], mul_p[m_base + 1],
+                                mul_p[m_base + 2], mul_p[m_base + 3]
+                            );
+                        end
+                        bv64 = $signed(`ELEM(fc1_b_flat, j));
+                        acc  = tree_sum_64(terms_d) + (bv64 <<< `FRAC);
+                        `ELEM(fc1_row[r], j) = sat16(acc >>> `FRAC);
+`endif
+                    end
+                end
+            end
+
+            S_FC2: begin
+                for (int r = 0; r < FC2_ROWS; r = r + 1) begin
+                    for (int j = 0; j < `D; j = j + 1) begin
+                        automatic logic signed [63:0] terms_d [0:`DFF-1];
+                        automatic logic signed [63:0] acc;
+`ifdef LINEAR_INT8
+                        for (int d = 0; d < `DFF; d = d + 1) begin
+                            automatic logic signed [17:0] p;
+                            p = mul_p[(r * `D + j) * `DFF + d];
+                            terms_d[d] = $signed({{46{p[17]}}, p});
+                        end
+                        acc = tree_sum_128(terms_d);
+                        `ELEM(fc2_row[r], j) = rescale_int8(acc, `ELEM_W(ym_fc2_flat, j, 32), $signed(`ELEM(fc2_b_flat, j)));
+`else
+                        automatic logic signed [63:0] bv64;
+                        for (int d = 0; d < `DFF; d = d + 1) begin
+                            automatic int m_base;
+                            m_base = 4 * ((r * `D + j) * `DFF + d);
+                            terms_d[d] = unpack_prod16(
+                                mul_p[m_base + 0], mul_p[m_base + 1],
+                                mul_p[m_base + 2], mul_p[m_base + 3]
+                            );
+                        end
+                        bv64 = $signed(`ELEM(fc2_b_flat, j));
+                        acc  = tree_sum_128(terms_d) + (bv64 <<< `FRAC);
+                        `ELEM(fc2_row[r], j) = sat16(acc >>> `FRAC);
+`endif
+                    end
+                end
+            end
+
+            default: ;
+        endcase
+    end
+
+    // ------------------------------------------------------------------ softmax steps (H3..H5)
 
     // H3: subtract the row maximum, so every value is <= 0 (numerically stable softmax).
     //   Values below -8.0 (-32768) are clamped; exp(-8) is about 1 LSB.
@@ -292,21 +810,6 @@ module transformer_block_head_serial (
         end
     end
 
-    // H6: row tok of context_h = P_h * V_h, accumulated in Q8.24 and shifted back to Q4.12.
-    always_comb begin
-        logic signed [63:0] acc, pv, vv;
-        ctx_row_comb = '0;
-        for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
-            acc = 64'sd0;
-            for (int t = 0; t < `T; t = t + 1) begin
-                pv = $signed(`ELEM(prob_h_r, int'(tok)*`T+t));
-                vv = $signed(`ELEM(v_h_r, t*`HEAD_DIM+c));
-                acc = acc + pv * vv;
-            end
-            `ELEM(ctx_row_comb, c) = sat16(acc >>> `FRAC);
-        end
-    end
-
     // ------------------------------------------------------------------ element-wise steps
     norm_stage_50x64 u_norm1 (.x_flat(x_r), .w_flat(n1w_flat), .b_flat(n1b_flat), .y_flat(norm1_comb));
     residual_add_50x64 u_residual1 (.a_flat(x_r), .b_flat(ctx_r), .y_flat(att_out_comb));
@@ -356,26 +859,28 @@ module transformer_block_head_serial (
                     state <= (first_head < `HEADS) ? S_H1_QKV : S_RES1;
                 end
                 S_H1_QKV: begin
-                    for (int u = 0; u < U; u = u + 1)
-                        if (int'(tok) + u < `T) begin
-                            q_h_r[(int'(tok)+u)*`HEAD_DIM*64 +: `HEAD_DIM*64] <= q_row_full[u];
-                            k_h_r[(int'(tok)+u)*`HEAD_DIM*64 +: `HEAD_DIM*64] <= k_row_full[u];
-                            v_h_r[(int'(tok)+u)*`HEAD_DIM*`WIDTH +: `HEAD_DIM*`WIDTH] <= v_row[u];
+                    for (int r = 0; r < H1_ROWS; r = r + 1)
+                        if (int'(tok) + r < `T) begin
+                            q_h_r[(int'(tok)+r)*`HEAD_DIM*64 +: `HEAD_DIM*64] <= q_row_full[r];
+                            k_h_r[(int'(tok)+r)*`HEAD_DIM*64 +: `HEAD_DIM*64] <= k_row_full[r];
+                            v_h_r[(int'(tok)+r)*`HEAD_DIM*`WIDTH +: `HEAD_DIM*`WIDTH] <= v_row[r];
                         end
-                    if (int'(tok) + U >= `T) begin
+                    if (int'(tok) + H1_ROWS >= `T) begin
                         tok <= '0;
                         state <= S_H2_SCORE;
                     end else begin
-                        tok <= tok + 7'(U);
+                        tok <= tok + 7'(H1_ROWS);
                     end
                 end
                 S_H2_SCORE: begin
-                    score_h_r[int'(tok)*`T*`SCORE_WIDTH +: `T*`SCORE_WIDTH] <= score_row_comb;
-                    if (int'(tok) == `T - 1) begin
+                    for (int r = 0; r < H2_ROWS; r = r + 1)
+                        if (int'(tok) + r < `T)
+                            score_h_r[(int'(tok)+r)*`T*`SCORE_WIDTH +: `T*`SCORE_WIDTH] <= score_rows_comb[r];
+                    if (int'(tok) + H2_ROWS >= `T) begin
                         tok <= '0;
                         state <= S_H3_CENTER;
                     end else begin
-                        tok <= tok + 7'd1;
+                        tok <= tok + 7'(H2_ROWS);
                     end
                 end
                 S_H3_CENTER: begin
@@ -392,14 +897,16 @@ module transformer_block_head_serial (
                     state <= S_H6_PV;
                 end
                 S_H6_PV: begin
-                    ctx_r[(int'(tok)*`D + base_d)*`WIDTH +: `HEAD_DIM*`WIDTH] <= ctx_row_comb;
-                    if (int'(tok) == `T - 1) begin
+                    for (int r = 0; r < H6_ROWS; r = r + 1)
+                        if (int'(tok) + r < `T)
+                            ctx_r[((int'(tok)+r)*`D + base_d)*`WIDTH +: `HEAD_DIM*`WIDTH] <= ctx_rows_comb[r];
+                    if (int'(tok) + H6_ROWS >= `T) begin
                         tok <= '0;
                         // Next kept head, or on to residual 1 after the last one.
                         h_cur <= next_head;
                         state <= (next_head < `HEADS) ? S_H1_QKV : S_RES1;
                     end else begin
-                        tok <= tok + 7'd1;
+                        tok <= tok + 7'(H6_ROWS);
                     end
                 end
                 S_RES1: begin
@@ -411,14 +918,14 @@ module transformer_block_head_serial (
                     state <= S_FC1;
                 end
                 S_FC1: begin
-                    for (int u = 0; u < U; u = u + 1)
-                        if (int'(tok) + u < `T)
-                            fc1_r[(int'(tok)+u)*`DFF*`WIDTH +: `DFF*`WIDTH] <= fc1_row[u];
-                    if (int'(tok) + U >= `T) begin
+                    for (int r = 0; r < FC1_ROWS; r = r + 1)
+                        if (int'(tok) + r < `T)
+                            fc1_r[(int'(tok)+r)*`DFF*`WIDTH +: `DFF*`WIDTH] <= fc1_row[r];
+                    if (int'(tok) + FC1_ROWS >= `T) begin
                         tok <= '0;
                         state <= S_GELU;
                     end else begin
-                        tok <= tok + 7'(U);
+                        tok <= tok + 7'(FC1_ROWS);
                     end
                 end
                 S_GELU: begin
@@ -426,14 +933,14 @@ module transformer_block_head_serial (
                     state <= S_FC2;
                 end
                 S_FC2: begin
-                    for (int u = 0; u < U; u = u + 1)
-                        if (int'(tok) + u < `T)
-                            fc2_r[(int'(tok)+u)*`D*`WIDTH +: `D*`WIDTH] <= fc2_row[u];
-                    if (int'(tok) + U >= `T) begin
+                    for (int r = 0; r < FC2_ROWS; r = r + 1)
+                        if (int'(tok) + r < `T)
+                            fc2_r[(int'(tok)+r)*`D*`WIDTH +: `D*`WIDTH] <= fc2_row[r];
+                    if (int'(tok) + FC2_ROWS >= `T) begin
                         tok <= '0;
                         state <= S_RES2;
                     end else begin
-                        tok <= tok + 7'(U);
+                        tok <= tok + 7'(FC2_ROWS);
                     end
                 end
                 S_RES2: begin
