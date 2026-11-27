@@ -106,6 +106,12 @@ fi
 # Where the simulator is compiled. GNU Make (used by Verilator) refuses to build in a path
 # that contains a space, so such projects build in the temporary directory, in a folder
 # named after a checksum of the project path. The simulation itself always runs here.
+# INT8 attention products: chosen by the export (export_rtl_data.py --att8 notes it).
+if [ "$BUILD" = build_int8 ] && grep -q "INT8 attention" "$GOLDEN/source.txt"; then
+    BUILD="${BUILD}_att8"
+    DEFINES="$DEFINES +define+ATT_INT8"
+fi
+
 OBJ=obj_dir
 case "$PWD" in
     *" "*) OBJ="${TMPDIR:-/tmp}"; OBJ="${OBJ%/}/vit_sim_$(printf '%s' "$PWD" | cksum | cut -d ' ' -f 1)"

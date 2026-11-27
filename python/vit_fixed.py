@@ -252,14 +252,44 @@ def load_scales(path):
         return {k: f[k] for k in f.files}
 
 
+# INT8 attention products (+define+ATT_INT8). The Q, K, V scales are powers of two, so every
+# conversion is a shift and needs no multiplier. Per block and head:
+#   scales["encoder.<b>.att.{q,k,v}_shift"]  n = log2(4096 s): a Q4.12 value x becomes
+#   x8 = clip((x + 2^(n-1)) >> n, -127, 127)
+# For each block the result is an array [3][HEADS] in the order q, k, v.
+ATT8_FIELDS = ("q", "k", "v")
+
+
+def att8_shifts(scales):
+    att8 = {}
+    for b in range(BLOCKS):
+        n = np.stack([np.asarray(scales[f"encoder.{b}.att.{f}_shift"], dtype=np.int64) for f in ATT8_FIELDS])
+        if n.shape != (len(ATT8_FIELDS), HEADS) or n.min() < 0 or n.max() > 15:
+            raise ValueError(f"block {b}: the attention shifts must be {HEADS} values from 0 to 15 per tensor")
+        att8[f"encoder.{b}."] = n
+    return att8
+
+
+# x / 2^s rounded half up for s > 0, x * 2^-s for s <= 0 (s may be an array).
+def shift_round(x, s):
+    s = np.asarray(s, dtype=np.int64)
+    right = np.maximum(s, 0)
+    half = np.where(right > 0, np.int64(1) << np.maximum(right - 1, 0), 0)
+    return ((x + half) >> right) << np.maximum(-s, 0)
+
+
 # Integer model of the RTL; each method corresponds to an RTL module or stage.
 # numpy '>>' on int64 is an arithmetic shift, the same as '>>>' in the RTL.
 class FixedPointViT:
     # wq: Q4.12 weights (fixed_weights). quant: INT8 parameters (quantize_layers) for the
-    # LINEAR_INT8 build, or None for the 16-bit build.
-    def __init__(self, wq, quant=None):
+    # LINEAR_INT8 build, or None for the 16-bit build. att8: shifts of the INT8 attention
+    # products (att8_shifts), only with quant.
+    def __init__(self, wq, quant=None, att8=None):
+        if att8 is not None and quant is None:
+            raise ValueError("INT8 attention needs the INT8 linear layers")
         self.w = wq
         self.quant = quant
+        self.att8 = att8
         self.exp_lut = build_exp_lut()
         self.gelu_lut = build_gelu_lut()
         self.tanh_lut = build_tanh_lut()
@@ -292,6 +322,24 @@ class FixedPointViT:
         norm = trunc_div(dx << FRAC, std)
         return sat16(((norm * weight) >> FRAC) + bias)
 
+    # States H3 .. H5: subtract the row maximum, exp lookup, probabilities in Q0.12.
+    def softmax(self, score):
+        centered = np.maximum(score - score.max(axis=-1, keepdims=True), MIN16)
+        e = self.exp_lut[centered - MIN16]
+        return (e << FRAC) // e.sum(axis=-1, keepdims=True)
+
+    # H2 and H6 of the ATT_INT8 build. q, k, v: [heads][T][16] Q4.12; n: [3][heads] shifts.
+    #   score   = sat32(sum q8 k8 * 2^(nq + nk - 14))     Q4.12, includes the 1/4 of 1/sqrt(16)
+    #   p8      = (p + 16) >> 5                            0 .. 128 stands for 0 .. 1
+    #   context = sat16(sum p8 v8 * 2^(nv - 7))            Q4.12
+    def attention_int8(self, q, k, v, n):
+        nq, nk, nv = (n[i].reshape(HEADS, 1, 1) for i in range(3))
+        to8 = lambda x, s: np.clip(shift_round(x, s), -QMAX, QMAX)
+        q8, k8, v8 = to8(q, nq), to8(k, nk), to8(v, nv)
+        score = sat32(shift_round(q8 @ k8.transpose(0, 2, 1), 14 - nq - nk))
+        p8 = (self.softmax(score) + 16) >> 5
+        return sat16(shift_round(p8 @ v8, 7 - nv))
+
     # States LN1 .. H6 of rtl/transformer_block_head_serial.sv. The hardware visits the kept
     # heads one at a time; here all heads are computed and the pruned ones are zeroed.
     def attention(self, x, p, mask_row):
@@ -309,11 +357,11 @@ class FixedPointViT:
         q_full = q_full.reshape(T, HEADS, HEAD_DIM).transpose(1, 0, 2)
         k_full = k_full.reshape(T, HEADS, HEAD_DIM).transpose(1, 0, 2)
         v = v.reshape(T, HEADS, HEAD_DIM).transpose(1, 0, 2)
-        score = sat32(((q_full @ k_full.transpose(0, 2, 1)) >> 36) >> 2)
-        centered = np.maximum(score - score.max(axis=-1, keepdims=True), MIN16)
-        e = self.exp_lut[centered - MIN16]
-        prob = (e << FRAC) // e.sum(axis=-1, keepdims=True)
-        ctx = sat16((prob @ v) >> FRAC)
+        if self.att8 is None:
+            score = sat32(((q_full @ k_full.transpose(0, 2, 1)) >> 36) >> 2)
+            ctx = sat16((self.softmax(score) @ v) >> FRAC)
+        else:
+            ctx = self.attention_int8(q_full >> FRAC, k_full >> FRAC, v, self.att8[p])
         ctx = ctx * np.asarray(mask_row, dtype=np.int64).reshape(HEADS, 1, 1)
         return ctx.transpose(1, 0, 2).reshape(T, D)
 

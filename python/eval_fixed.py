@@ -10,7 +10,7 @@ import argparse
 import numpy as np
 
 from vit_fixed import (
-    FixedPointViT, check_scales_source, embed, find_input, fixed_weights, float_forward,
+    FixedPointViT, att8_shifts, check_scales_source, embed, find_input, fixed_weights, float_forward,
     float_weights_source, load_float_weights, load_mnist_test, load_scales, quantize_layers,
     read_head_mask, show, to_fixed,
 )
@@ -22,7 +22,11 @@ def main():
     parser.add_argument("--case", type=str, default="keep_all", help="head mask: a name in head_masks/ or a path")
     parser.add_argument("--int8", type=str, nargs="?", const="scales_ptq.npz", default=None, metavar="SCALES",
                         help="also evaluate the LINEAR_INT8 build; SCALES is a name in quant/ or a path (default scales_ptq.npz)")
+    parser.add_argument("--att8", type=str, default=None, metavar="SCALES",
+                        help="with --int8: also evaluate INT8 attention products; SCALES from calibrate_att8.py")
     args = parser.parse_args()
+    if args.att8 and not args.int8:
+        raise SystemExit("--att8 needs --int8")
 
     source = float_weights_source()
     w = load_float_weights()
@@ -34,6 +38,12 @@ def main():
         check_scales_source(scales, scales_file)
         models["INT8"] = FixedPointViT(wq, quantize_layers(w, scales))
         source += f", INT8 scales {show(scales_file)}"
+        if args.att8:
+            att8_file = find_input(args.att8, "quant", ".npz")
+            att8_scales = load_scales(att8_file)
+            check_scales_source(att8_scales, att8_file)
+            models["INT8att"] = FixedPointViT(wq, quantize_layers(w, scales), att8_shifts(att8_scales))
+            source += f", INT8 attention {show(att8_file)}"
     mask_file = find_input(args.case, "head_masks", ".txt")
     mask = read_head_mask(mask_file)
     images, labels = load_mnist_test(args.samples)

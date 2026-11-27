@@ -52,6 +52,12 @@
 `define LIN_UNITS 1
 `endif
 
+// INT8 attention products (+define+ATT_INT8, with LINEAR_INT8): per block and head three
+// 4-bit shifts nq, nk, nv (vit_fixed.att8_shifts), packed as
+// att8_flat[(field * HEADS + head) * 4 +: 4], field order q, k, v.
+`define ATT8_FIELDS 3
+`define ATT8_W (`ATT8_FIELDS*`HEADS*4)
+
 // LayerNorm epsilon in LSB (1 = 2^-12).
 `define EPS 1
 

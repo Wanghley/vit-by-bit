@@ -39,6 +39,12 @@
 // stage is ready):
 //   16-bit build: 57 + 27 x kept_heads
 //   INT8 build:   17 +  9 x kept_heads
+//   ATT_INT8 build (INT8 plus 8-bit attention products): 17 + 7 x kept_heads
+//
+// ATT_INT8 (with LINEAR_INT8): Q_h, K_h, V_h are rounded to int8 by per-head shifts and the
+// probabilities to 8 bit (0 .. 128), so each product of H2 and H6 takes one 9 x 9 multiplier
+// instead of four and both states process all T rows in one cycle (H2 2 -> 1, H6 2 -> 1).
+// The scales are powers of two, so no multiplier is added anywhere (vit_fixed.attention_int8).
 //
 // Handshake: an image is accepted when in_valid && in_ready (in_ready is high only in IDLE)
 // and passed on when out_valid && out_ready. head_mask is sampled when the image is
@@ -81,6 +87,9 @@ module transformer_block_head_serial (
     input  logic [`MULT_D_W-1:0]    ym_q_flat, ym_k_flat, ym_v_flat, ym_fc2_flat,
     input  logic [`MULT_DFF_W-1:0]  ym_fc1_flat,
 
+    // Shifts of the INT8 attention operands (used only in the ATT_INT8 build).
+    input  logic [`ATT8_W-1:0]      att8_flat,
+
     input  logic [`HEADS-1:0]      head_mask,
 
     output logic                         out_valid,
@@ -107,8 +116,13 @@ module transformer_block_head_serial (
     localparam int N_MUL9   = 4 * N_BRICKS;
 `ifdef LINEAR_INT8
     localparam int H1_ROWS  = 25;
+`ifdef ATT_INT8
+    localparam int H2_ROWS  = `T;
+    localparam int H6_ROWS  = `T;
+`else
     localparam int H2_ROWS  = 25;
     localparam int H6_ROWS  = 25;
+`endif
     localparam int FC1_ROWS = 10;
     localparam int FC2_ROWS = 10;
 `else
@@ -325,6 +339,43 @@ module transformer_block_head_serial (
     logic signed [`DFF*`WIDTH-1:0]      fc1_row     [0:FC1_ROWS-1];
     logic signed [`D*`WIDTH-1:0]        fc2_row     [0:FC2_ROWS-1];
 
+`ifdef ATT_INT8
+    // ------------------------------------------------- INT8 attention operands (ATT_INT8)
+    // x / 2^s rounded half up for s > 0, x * 2^-s for s <= 0: a shifter, no multiplier.
+    function automatic logic signed [63:0] shift_round(input logic signed [63:0] x, input int s);
+        if (s > 0)
+            shift_round = (x + (64'sd1 <<< (s - 1))) >>> s;
+        else
+            shift_round = x <<< (-s);
+    endfunction
+
+    function automatic logic signed [7:0] att_to8(input logic signed [`WIDTH-1:0] x, input int s);
+        logic signed [63:0] t;
+        t = shift_round(64'(x), s);
+        if (t > 64'sd127)
+            t = 64'sd127;
+        else if (t < -64'sd127)
+            t = -64'sd127;
+        att_to8 = t[7:0];
+    endfunction
+
+    int nq, nk, nv;                                   // shifts of the current head
+    assign nq = (h_cur < `HEADS) ? int'(att8_flat[(0*`HEADS + int'(h_cur))*4 +: 4]) : 0;
+    assign nk = (h_cur < `HEADS) ? int'(att8_flat[(1*`HEADS + int'(h_cur))*4 +: 4]) : 0;
+    assign nv = (h_cur < `HEADS) ? int'(att8_flat[(2*`HEADS + int'(h_cur))*4 +: 4]) : 0;
+
+    logic signed [7:0] q8_h [0:`T*`HEAD_DIM-1];
+    logic signed [7:0] k8_h [0:`T*`HEAD_DIM-1];
+    logic signed [7:0] v8_h [0:`T*`HEAD_DIM-1];
+    always_comb begin
+        for (int e = 0; e < `T*`HEAD_DIM; e = e + 1) begin
+            q8_h[e] = att_to8($signed(q_h_r[e*64 + `FRAC +: `WIDTH]), nq);   // Q8.24 -> Q4.12 -> int8
+            k8_h[e] = att_to8($signed(k_h_r[e*64 + `FRAC +: `WIDTH]), nk);
+            v8_h[e] = att_to8($signed(`ELEM(v_h_r, e)), nv);
+        end
+    end
+`endif
+
     // Stage 1 of shared pool: state-controlled operand multiplexer into mul_a / mul_b.
     always_comb begin
         for (int m = 0; m < N_MUL9; m = m + 1) begin
@@ -408,6 +459,19 @@ module transformer_block_head_serial (
                 for (int r = 0; r < H2_ROWS; r = r + 1) begin
                     automatic int row_idx;
                     row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+`ifdef ATT_INT8
+                    for (int j = 0; j < `T; j = j + 1) begin
+                        for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
+                            automatic int m;
+                            automatic logic signed [7:0] a8, b8;
+                            m  = (r * `T + j) * `HEAD_DIM + c;
+                            a8 = q8_h[row_idx*`HEAD_DIM + c];
+                            b8 = k8_h[j*`HEAD_DIM + c];
+                            mul_a[m] = {a8[7], a8};
+                            mul_b[m] = {b8[7], b8};
+                        end
+                    end
+`else
                     for (int j = 0; j < `T; j = j + 1) begin
                         for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
                             automatic logic signed [63:0] qv64, kv64;
@@ -443,6 +507,7 @@ module transformer_block_head_serial (
 `endif
                         end
                     end
+`endif
                 end
             end
 
@@ -450,6 +515,20 @@ module transformer_block_head_serial (
                 for (int r = 0; r < H6_ROWS; r = r + 1) begin
                     automatic int row_idx;
                     row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+`ifdef ATT_INT8
+                    for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
+                        for (int t = 0; t < `T; t = t + 1) begin
+                            automatic int m;
+                            automatic logic [`WIDTH-1:0] p8;
+                            automatic logic signed [7:0] b8;
+                            m  = (r * `HEAD_DIM + c) * `T + t;
+                            p8 = (`ELEM(prob_h_r, row_idx*`T + t) + `WIDTH'(16)) >> 5;   // 0 .. 128
+                            b8 = v8_h[t*`HEAD_DIM + c];
+                            mul_a[m] = p8[8:0];
+                            mul_b[m] = {b8[7], b8};
+                        end
+                    end
+`else
                     for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
                         for (int t = 0; t < `T; t = t + 1) begin
                             automatic int m_base;
@@ -463,6 +542,7 @@ module transformer_block_head_serial (
                             mul_a[m_base + 3] = {1'b0,    p16[7:0]};  mul_b[m_base + 3] = {1'b0,    v16[7:0]};
                         end
                     end
+`endif
                 end
             end
 
@@ -632,6 +712,12 @@ module transformer_block_head_serial (
                     for (int j = 0; j < `T; j = j + 1) begin
                         automatic logic signed [63:0] terms_c [0:`HEAD_DIM-1];
                         automatic logic signed [63:0] score_acc;
+`ifdef ATT_INT8
+                        for (int c = 0; c < `HEAD_DIM; c = c + 1)
+                            terms_c[c] = 64'(mul_p[(r * `T + j) * `HEAD_DIM + c]);
+                        score_acc = tree_sum_16(terms_c);
+                        `ELEM_W(score_rows_comb[r], j, `SCORE_WIDTH) = sat32(shift_round(score_acc, 14 - nq - nk));
+`else
                         for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
 `ifdef LINEAR_INT8
                             automatic int m_base;
@@ -661,6 +747,7 @@ module transformer_block_head_serial (
                         end
                         score_acc = tree_sum_16(terms_c);
                         `ELEM_W(score_rows_comb[r], j, `SCORE_WIDTH) = sat32((score_acc >>> 36) >>> 2);
+`endif
                     end
                 end
             end
@@ -670,6 +757,12 @@ module transformer_block_head_serial (
                     for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
                         automatic logic signed [63:0] terms_t [0:`T-1];
                         automatic logic signed [63:0] acc_pv;
+`ifdef ATT_INT8
+                        for (int t = 0; t < `T; t = t + 1)
+                            terms_t[t] = 64'(mul_p[(r * `HEAD_DIM + c) * `T + t]);
+                        acc_pv = tree_sum_50(terms_t);
+                        `ELEM(ctx_rows_comb[r], c) = sat16(shift_round(acc_pv, 7 - nv));
+`else
                         for (int t = 0; t < `T; t = t + 1) begin
                             automatic int m_base;
                             m_base = 4 * ((r * `HEAD_DIM + c) * `T + t);
@@ -680,6 +773,7 @@ module transformer_block_head_serial (
                         end
                         acc_pv = tree_sum_50(terms_t);
                         `ELEM(ctx_rows_comb[r], c) = sat16(acc_pv >>> `FRAC);
+`endif
                     end
                 end
             end
