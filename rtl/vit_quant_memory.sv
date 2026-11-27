@@ -44,6 +44,16 @@ module vit_quant_memory #(
         $fclose(fd);
     endtask
 
+`ifdef LIN_SHIFT
+    // LIN_SHIFT build: every multiplier is a power of two, and what the block receives on the
+    // multiplier buses is its exponent (a 5-bit shift amount in hardware).
+    function automatic logic [31:0] exponent_of(input logic [31:0] m);
+        if (m == 32'd0 || (m & (m - 32'd1)) != 32'd0)
+            $fatal(1, "multiplier %0d is not a power of two: export with --shift-scales", m);
+        return 32'($clog2(m));
+    endfunction
+`endif
+
     initial begin
         for (int blk = 0; blk < `BLOCKS; blk = blk + 1) begin
             wq8_flat[blk] = '0; wk8_flat[blk] = '0; wv8_flat[blk] = '0;
@@ -91,6 +101,19 @@ module vit_quant_memory #(
             for (int i = 0; i < `DFF; i = i + 1) ym_fc1_flat[blk][i*32 +: 32] = vals[i];
             read_ints({base, "/fc2_y_mult.txt"}, `D);
             for (int i = 0; i < `D; i = i + 1) ym_fc2_flat[blk][i*32 +: 32] = vals[i];
+`ifdef LIN_SHIFT
+            xm_q[blk] = exponent_of(xm_q[blk]);     xm_k[blk] = exponent_of(xm_k[blk]);
+            xm_v[blk] = exponent_of(xm_v[blk]);     xm_fc1[blk] = exponent_of(xm_fc1[blk]);
+            xm_fc2[blk] = exponent_of(xm_fc2[blk]);
+            for (int i = 0; i < `D; i = i + 1) begin
+                ym_q_flat[blk][i*32 +: 32]   = exponent_of(ym_q_flat[blk][i*32 +: 32]);
+                ym_k_flat[blk][i*32 +: 32]   = exponent_of(ym_k_flat[blk][i*32 +: 32]);
+                ym_v_flat[blk][i*32 +: 32]   = exponent_of(ym_v_flat[blk][i*32 +: 32]);
+                ym_fc2_flat[blk][i*32 +: 32] = exponent_of(ym_fc2_flat[blk][i*32 +: 32]);
+            end
+            for (int i = 0; i < `DFF; i = i + 1)
+                ym_fc1_flat[blk][i*32 +: 32] = exponent_of(ym_fc1_flat[blk][i*32 +: 32]);
+`endif
         end
 `endif
     end

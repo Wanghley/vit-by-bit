@@ -46,6 +46,9 @@
 // instead of four and both states process all T rows in one cycle (H2 2 -> 1, H6 2 -> 1).
 // The scales are powers of two, so no multiplier is added anywhere (vit_fixed.attention_int8).
 //
+// LIN_SHIFT (with LINEAR_INT8): the scales of the INT8 linear layers are powers of two too
+// (vit_fixed.pow2_scales), so the int8 input converters and the output rescalers are shifters.
+//
 // Handshake: an image is accepted when in_valid && in_ready (in_ready is high only in IDLE)
 // and passed on when out_valid && out_ready. head_mask is sampled when the image is
 // accepted, so changing it never affects an image that is already in the block.
@@ -301,14 +304,27 @@ module transformer_block_head_serial (
     endfunction
 
 `ifdef LINEAR_INT8
+    // x / 2^s rounded half up for s > 0, x * 2^-s for s <= 0: a shifter, no multiplier.
+    function automatic logic signed [63:0] shift_round(input logic signed [63:0] x, input int s);
+        if (s > 0)
+            shift_round = (x + (64'sd1 <<< (s - 1))) >>> s;
+        else
+            shift_round = x <<< (-s);
+    endfunction
+
     function automatic logic signed [7:0] quantize_int8(
         input logic signed [`WIDTH-1:0] x_val,
         input logic [31:0]              x_mult_val
     );
         logic signed [63:0] xv, xm, t;
         xv = $signed(x_val);
+`ifdef LIN_SHIFT
+        xm = 64'sd0;                                            // x_mult_val is the exponent
+        t  = shift_round(xv, `QSHIFT - int'(x_mult_val[4:0]));
+`else
         xm = $signed({32'd0, x_mult_val});
         t  = (xv * xm + (64'sd1 <<< (`QSHIFT - 1))) >>> `QSHIFT;
+`endif
         if (t > 64'sd127)
             t = 64'sd127;
         else if (t < -64'sd127)
@@ -322,9 +338,14 @@ module transformer_block_head_serial (
         input logic signed [`WIDTH-1:0] b_val
     );
         logic signed [63:0] ym, bv, y;
-        ym = $signed({32'd0, y_mult_val});
         bv = $signed(b_val);
+`ifdef LIN_SHIFT
+        ym = 64'sd0;                                            // y_mult_val is the exponent
+        y  = shift_round(acc, `QSHIFT - int'(y_mult_val[4:0])) + bv;
+`else
+        ym = $signed({32'd0, y_mult_val});
         y  = ((acc * ym + (64'sd1 <<< (`QSHIFT - 1))) >>> `QSHIFT) + bv;
+`endif
         rescale_int8 = sat16(y);
     endfunction
 `endif
@@ -341,14 +362,6 @@ module transformer_block_head_serial (
 
 `ifdef ATT_INT8
     // ------------------------------------------------- INT8 attention operands (ATT_INT8)
-    // x / 2^s rounded half up for s > 0, x * 2^-s for s <= 0: a shifter, no multiplier.
-    function automatic logic signed [63:0] shift_round(input logic signed [63:0] x, input int s);
-        if (s > 0)
-            shift_round = (x + (64'sd1 <<< (s - 1))) >>> s;
-        else
-            shift_round = x <<< (-s);
-    endfunction
-
     function automatic logic signed [7:0] att_to8(input logic signed [`WIDTH-1:0] x, input int s);
         logic signed [63:0] t;
         t = shift_round(64'(x), s);

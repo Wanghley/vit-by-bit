@@ -23,7 +23,7 @@ import numpy as np
 
 from vit_fixed import (
     BLOCKS, QLAYERS, ROOT, FixedPointViT, att8_shifts, embed, find_input, fixed_weights, float_forward,
-    check_scales_source, float_weights_source, load_float_weights, load_mnist_test, load_scales,
+    check_scales_source, float_weights_source, load_float_weights, load_mnist_test, load_scales, pow2_scales,
     quantize_layers, read_head_mask, show, to_fixed,
 )
 
@@ -115,7 +115,11 @@ def main():
                              "quant/ or a path (default scales_ptq.npz)")
     parser.add_argument("--att8", type=str, default=None, metavar="SCALES",
                         help="with --int8: INT8 attention products (ATT_INT8 build); SCALES from calibrate_att8.py")
+    parser.add_argument("--shift-scales", action="store_true",
+                        help="with --int8: power-of-two scales in the linear layers (LIN_SHIFT build)")
     args = parser.parse_args()
+    if args.shift_scales and not args.int8:
+        raise SystemExit("--shift-scales needs --int8")
     if args.att8 and not args.int8:
         raise SystemExit("--att8 needs --int8")
     if not 1 <= args.samples <= 10000:
@@ -134,6 +138,8 @@ def main():
     scales = load_scales(scales_file) if scales_file else None
     if scales is not None:
         check_scales_source(scales, scales_file)
+        if args.shift_scales:
+            scales = pow2_scales(scales)
 
     att8 = att8_file = None
     if args.att8:
@@ -173,6 +179,8 @@ def main():
             for b in range(BLOCKS):
                 write_column(QUANT_DIR / f"block{b + 1}" / "att8_shift.txt", att8[f"encoder.{b}."].reshape(-1))
             note = f", INT8 attention {show(att8_file)}"
+        if args.shift_scales:
+            note += ", shift scales"
         export_golden(FixedPointViT(wq, quant, att8), x_fixed, x_float, w, masks, int8_dir, labels, "int8 ")
         (int8_dir / "source.txt").write_text(f"weights of {source}, INT8 scales {show(scales_file)}{note}\n")
         print(f"INT8 parameters written to {QUANT_DIR}")

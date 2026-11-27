@@ -252,6 +252,14 @@ def load_scales(path):
         return {k: f[k] for k in f.files}
 
 
+# +define+LIN_SHIFT: every activation and weight scale of the INT8 linear layers is rounded up
+# to a power of two. x_mult and y_mult then are exact powers of two, so quantize_layers and
+# int8_linear compute exactly what the shifting converters of the RTL compute.
+def pow2_scales(scales):
+    return {k: np.exp2(np.ceil(np.log2(v))) if k.endswith((".x_scale", ".w_scale")) else v
+            for k, v in scales.items()}
+
+
 # INT8 attention products (+define+ATT_INT8). The Q, K, V scales are powers of two, so every
 # conversion is a shift and needs no multiplier. Per block and head:
 #   scales["encoder.<b>.att.{q,k,v}_shift"]  n = log2(4096 s): a Q4.12 value x becomes

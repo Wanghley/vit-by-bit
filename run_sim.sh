@@ -112,6 +112,11 @@ if [ "$BUILD" = build_int8 ] && grep -q "INT8 attention" "$GOLDEN/source.txt"; t
     DEFINES="$DEFINES +define+ATT_INT8"
 fi
 
+if [ "$BUILD" != build_16bit ] && grep -q "shift scales" "$GOLDEN/source.txt"; then
+    BUILD="${BUILD}_shift"
+    DEFINES="$DEFINES +define+LIN_SHIFT"
+fi
+
 OBJ=obj_dir
 case "$PWD" in
     *" "*) OBJ="${TMPDIR:-/tmp}"; OBJ="${OBJ%/}/vit_sim_$(printf '%s' "$PWD" | cksum | cut -d ' ' -f 1)"
