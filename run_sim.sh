@@ -6,6 +6,7 @@
 #            .txt; a path to a file in head_masks/ works too. The simulation only reads masks
 #            from head_masks/, and only those that python/export_rtl_data.py has exported.
 #   --int8   use the LINEAR_INT8 build (INT8 linear layers, 4 linear units per layer)
+#   --overlap with --int8 and an export made with --att8: overlap the heads (HEAD_OVERLAP)
 # The script can be started from any directory; it always works in its own folder. It exits
 # with status 0 only when the simulation reports RESULT: PASS.
 #
@@ -22,6 +23,7 @@
 set -e
 
 CASE=keep_all
+OVERLAP=""
 MASK_GIVEN=""
 MASK_DIR=""
 BUILD=build_16bit
@@ -29,6 +31,7 @@ DEFINES=""
 for arg in "$@"; do
     case "$arg" in
         --int8) BUILD=build_int8; DEFINES="+define+LINEAR_INT8"; continue ;;
+        --overlap) OVERLAP=1; continue ;;
         -h|--help) sed -n '2,/^set -e/p' "$0" | grep '^#'; exit 0 ;;
         -*) echo "unknown option: $arg (see ./run_sim.sh --help)"; exit 1 ;;
     esac
@@ -115,6 +118,13 @@ fi
 if [ "$BUILD" != build_16bit ] && grep -q "shift scales" "$GOLDEN/source.txt"; then
     BUILD="${BUILD}_shift"
     DEFINES="$DEFINES +define+LIN_SHIFT"
+fi
+
+if [ -n "$OVERLAP" ]; then
+    case "$BUILD" in
+        *att8*) BUILD="${BUILD}_overlap"; DEFINES="$DEFINES +define+HEAD_OVERLAP" ;;
+        *) echo "--overlap needs --int8 and an export made with --att8"; exit 1 ;;
+    esac
 fi
 
 OBJ=obj_dir

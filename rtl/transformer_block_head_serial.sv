@@ -40,6 +40,16 @@
 //   16-bit build: 57 + 27 x kept_heads
 //   INT8 build:   17 +  9 x kept_heads
 //   ATT_INT8 build (INT8 plus 8-bit attention products): 17 + 7 x kept_heads
+//   HEAD_OVERLAP (with ATT_INT8):                          20 + 4 x kept_heads
+//
+// HEAD_OVERLAP: the softmax steps H3, H4, H5 have their own logic and registers, so they
+// can work on one head while the pool works on another. State S_ATT replaces H1 .. H6 and
+// runs a fixed schedule with one pool operation per cycle; head n (n-th kept head) uses
+//   H1 at 4n, 4n+1   H2 at 4n+2   H3 at 4n+3   H4 at 4n+4   H5 at 4n+5
+//   H6 at 4n+7 (4n+6 for the last head)
+// so the pool is busy in every cycle of the steady state. V is double-buffered (H1 of head
+// n+1 writes V before H6 of head n reads it); Q, K, scores and probabilities are not. The
+// arithmetic is unchanged: only the order of the steps differs.
 //
 // ATT_INT8 (with LINEAR_INT8): Q_h, K_h, V_h are rounded to int8 by per-head shifts and the
 // probabilities to 8 bit (0 .. 128), so each product of H2 and H6 takes one 9 x 9 multiplier
@@ -142,7 +152,8 @@ module transformer_block_head_serial (
     typedef enum logic [3:0] {
         S_IDLE, S_LN1,
         S_H1_QKV, S_H2_SCORE, S_H3_CENTER, S_H4_EXP, S_H5_PROB, S_H6_PV,
-        S_RES1, S_LN2, S_FC1, S_GELU, S_FC2, S_RES2, S_DONE
+        S_RES1, S_LN2, S_FC1, S_GELU, S_FC2, S_RES2, S_DONE,
+        S_ATT                           // HEAD_OVERLAP: H1 .. H6 of all kept heads
     } state_t;
 
     // Lowest kept head with index >= first, or HEADS when there is none.
@@ -166,6 +177,7 @@ module transformer_block_head_serial (
     logic signed [`MAT_T_D_W-1:0] norm1_r;
     logic signed [HQ_W-1:0]       q_h_r, k_h_r;
     logic signed [HV_W-1:0]       v_h_r;
+    logic signed [HV_W-1:0]       v_h_r2;   // HEAD_OVERLAP: second V buffer
     logic signed [HS_W-1:0]       score_h_r;
     logic signed [HA_W-1:0]       centered_h_r;
     logic signed [HA_W-1:0]       exp_h_r;
@@ -191,9 +203,82 @@ module transformer_block_head_serial (
     logic signed [`MAT_T_DFF_W-1:0] gelu_comb;
     logic signed [`MAT_T_D_W-1:0] y_comb;
 
-    // First of the 64 projection / context channels that belong to head h_cur.
+    // ------------------------------------------------------------------ pool operation
+    // pstate, ptok, ph: the operation the pool does this cycle, its first token row and its
+    // head. They equal state, tok and h_cur, except in S_ATT (HEAD_OVERLAP).
+    logic [4:0]        ac;                // cycle inside S_ATT
+    state_t            pstate;
+    logic [6:0]        ptok;
+    logic [HIDX_W-1:0] ph;
+    logic              vw, vsel;          // V buffer written by H1, read by H6
+    logic              en3, en4, en5, att_last;
+    logic [HIDX_W-1:0] kid [0:`HEADS-1];  // kept heads in increasing order
+    int                hk;                // number of kept heads
+    always_comb begin
+        hk = 0;
+        for (int i = 0; i < `HEADS; i = i + 1)
+            kid[i] = HIDX_W'(`HEADS);
+        for (int h = 0; h < `HEADS; h = h + 1)
+            if (mask_r[h]) begin
+                kid[hk] = HIDX_W'(h);
+                hk = hk + 1;
+            end
+        pstate = state; ptok = tok; ph = h_cur;
+        vw = 1'b0; vsel = 1'b0; en3 = 1'b0; en4 = 1'b0; en5 = 1'b0; att_last = 1'b0;
+`ifdef HEAD_OVERLAP
+        if (state == S_ATT) begin
+            automatic int n, r;
+            n = int'(ac) >> 2;
+            r = int'(ac) & 3;
+            pstate = S_IDLE; ptok = 7'd0; ph = HIDX_W'(`HEADS);
+            case (r)
+                0, 1: begin
+                    if (n < hk) begin                               // H1 of head n
+                        pstate = S_H1_QKV;
+                        ptok   = (r == 0) ? 7'd0 : 7'(H1_ROWS);
+                        ph     = kid[n];
+                        vw     = n[0];
+                    end
+                    if (n >= 1) begin                               // H4 or H5 of head n-1
+                        en4 = (r == 0);
+                        en5 = (r == 1);
+                    end
+                end
+                2: begin
+                    if (n < hk) begin                               // H2 of head n
+                        pstate = S_H2_SCORE;
+                        ph     = kid[n];
+                    end else begin                                  // H6 of the last head
+                        pstate   = S_H6_PV;
+                        ph       = kid[hk - 1];
+                        vsel     = (hk - 1) % 2 == 1;
+                        att_last = 1'b1;
+                    end
+                end
+                default: begin
+                    if (n < hk)                                     // H3 of head n
+                        en3 = 1'b1;
+                    if (n >= 1 && n <= hk - 1) begin                // H6 of head n-1
+                        pstate = S_H6_PV;
+                        ph     = kid[n - 1];
+                        vsel   = n[0] == 1'b0;
+                    end
+                end
+            endcase
+        end
+`endif
+    end
+
+`ifdef HEAD_OVERLAP
+`ifndef ATT_INT8
+    initial $fatal(1, "HEAD_OVERLAP needs ATT_INT8 (and LINEAR_INT8)");
+`endif
+`endif
+
+    // First of the 64 projection / context channels that belong to the head of the pool
+    // operation (h_cur outside S_ATT).
     int base_d;
-    assign base_d = (h_cur < `HEADS) ? int'(h_cur) * `HEAD_DIM : 0;
+    assign base_d = (ph < `HEADS) ? int'(ph) * `HEAD_DIM : 0;
 
     assign first_head = next_kept_head(mask_r, 0);
     assign next_head  = next_kept_head(mask_r, int'(h_cur) + 1);
@@ -372,10 +457,10 @@ module transformer_block_head_serial (
         att_to8 = t[7:0];
     endfunction
 
-    int nq, nk, nv;                                   // shifts of the current head
-    assign nq = (h_cur < `HEADS) ? int'(att8_flat[(0*`HEADS + int'(h_cur))*4 +: 4]) : 0;
-    assign nk = (h_cur < `HEADS) ? int'(att8_flat[(1*`HEADS + int'(h_cur))*4 +: 4]) : 0;
-    assign nv = (h_cur < `HEADS) ? int'(att8_flat[(2*`HEADS + int'(h_cur))*4 +: 4]) : 0;
+    int nq, nk, nv;                                   // shifts of the head of the pool operation
+    assign nq = (ph < `HEADS) ? int'(att8_flat[(0*`HEADS + int'(ph))*4 +: 4]) : 0;
+    assign nk = (ph < `HEADS) ? int'(att8_flat[(1*`HEADS + int'(ph))*4 +: 4]) : 0;
+    assign nv = (ph < `HEADS) ? int'(att8_flat[(2*`HEADS + int'(ph))*4 +: 4]) : 0;
 
     logic signed [7:0] q8_h [0:`T*`HEAD_DIM-1];
     logic signed [7:0] k8_h [0:`T*`HEAD_DIM-1];
@@ -384,7 +469,7 @@ module transformer_block_head_serial (
         for (int e = 0; e < `T*`HEAD_DIM; e = e + 1) begin
             q8_h[e] = att_to8($signed(q_h_r[e*64 + `FRAC +: `WIDTH]), nq);   // Q8.24 -> Q4.12 -> int8
             k8_h[e] = att_to8($signed(k_h_r[e*64 + `FRAC +: `WIDTH]), nk);
-            v8_h[e] = att_to8($signed(`ELEM(v_h_r, e)), nv);
+            v8_h[e] = att_to8($signed(vsel ? `ELEM(v_h_r2, e) : `ELEM(v_h_r, e)), nv);
         end
     end
 `endif
@@ -396,11 +481,11 @@ module transformer_block_head_serial (
             mul_b[m] = 9'sd0;
         end
 
-        case (state)
+        case (pstate)
             S_H1_QKV: begin
                 for (int r = 0; r < H1_ROWS; r = r + 1) begin
                     automatic int row_idx;
-                    row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+                    row_idx = (int'(ptok) + r < `T) ? (int'(ptok) + r) : 0;
 `ifdef LINEAR_INT8
                     begin
                         automatic logic signed [7:0] xq_q [0:`D-1];
@@ -471,7 +556,7 @@ module transformer_block_head_serial (
             S_H2_SCORE: begin
                 for (int r = 0; r < H2_ROWS; r = r + 1) begin
                     automatic int row_idx;
-                    row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+                    row_idx = (int'(ptok) + r < `T) ? (int'(ptok) + r) : 0;
 `ifdef ATT_INT8
                     for (int j = 0; j < `T; j = j + 1) begin
                         for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
@@ -527,7 +612,7 @@ module transformer_block_head_serial (
             S_H6_PV: begin
                 for (int r = 0; r < H6_ROWS; r = r + 1) begin
                     automatic int row_idx;
-                    row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+                    row_idx = (int'(ptok) + r < `T) ? (int'(ptok) + r) : 0;
 `ifdef ATT_INT8
                     for (int c = 0; c < `HEAD_DIM; c = c + 1) begin
                         for (int t = 0; t < `T; t = t + 1) begin
@@ -562,7 +647,7 @@ module transformer_block_head_serial (
             S_FC1: begin
                 for (int r = 0; r < FC1_ROWS; r = r + 1) begin
                     automatic int row_idx;
-                    row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+                    row_idx = (int'(ptok) + r < `T) ? (int'(ptok) + r) : 0;
 `ifdef LINEAR_INT8
                     begin
                         automatic logic signed [7:0] xq [0:`D-1];
@@ -600,7 +685,7 @@ module transformer_block_head_serial (
             S_FC2: begin
                 for (int r = 0; r < FC2_ROWS; r = r + 1) begin
                     automatic int row_idx;
-                    row_idx = (int'(tok) + r < `T) ? (int'(tok) + r) : 0;
+                    row_idx = (int'(ptok) + r < `T) ? (int'(ptok) + r) : 0;
 `ifdef LINEAR_INT8
                     begin
                         automatic logic signed [7:0] xq [0:`DFF-1];
@@ -661,7 +746,7 @@ module transformer_block_head_serial (
         for (int r = 0; r < FC2_ROWS; r = r + 1)
             fc2_row[r] = '0;
 
-        case (state)
+        case (pstate)
             S_H1_QKV: begin
                 for (int r = 0; r < H1_ROWS; r = r + 1) begin
                     for (int j = 0; j < `HEAD_DIM; j = j + 1) begin
@@ -936,7 +1021,8 @@ module transformer_block_head_serial (
             image_id_r <= 16'd0;
             x_r <= '0;
             norm1_r <= '0;
-            q_h_r <= '0; k_h_r <= '0; v_h_r <= '0;
+            q_h_r <= '0; k_h_r <= '0; v_h_r <= '0; v_h_r2 <= '0;
+            ac <= '0;
             score_h_r <= '0; centered_h_r <= '0;
             exp_h_r <= '0; sum_exp_h_r <= '0; prob_h_r <= '0;
             ctx_r <= '0;
@@ -963,7 +1049,12 @@ module transformer_block_head_serial (
                     // First kept head, or straight to residual 1 if every head of this
                     // block is pruned.
                     h_cur <= first_head;
+                    ac <= '0;
+`ifdef HEAD_OVERLAP
+                    state <= (first_head < `HEADS) ? S_ATT : S_RES1;
+`else
                     state <= (first_head < `HEADS) ? S_H1_QKV : S_RES1;
+`endif
                 end
                 S_H1_QKV: begin
                     for (int r = 0; r < H1_ROWS; r = r + 1)
@@ -1016,6 +1107,37 @@ module transformer_block_head_serial (
                         tok <= tok + 7'(H6_ROWS);
                     end
                 end
+`ifdef HEAD_OVERLAP
+                S_ATT: begin
+                    if (pstate == S_H1_QKV)
+                        for (int r = 0; r < H1_ROWS; r = r + 1)
+                            if (int'(ptok) + r < `T) begin
+                                q_h_r[(int'(ptok)+r)*`HEAD_DIM*64 +: `HEAD_DIM*64] <= q_row_full[r];
+                                k_h_r[(int'(ptok)+r)*`HEAD_DIM*64 +: `HEAD_DIM*64] <= k_row_full[r];
+                                if (vw)
+                                    v_h_r2[(int'(ptok)+r)*`HEAD_DIM*`WIDTH +: `HEAD_DIM*`WIDTH] <= v_row[r];
+                                else
+                                    v_h_r[(int'(ptok)+r)*`HEAD_DIM*`WIDTH +: `HEAD_DIM*`WIDTH] <= v_row[r];
+                            end
+                    if (pstate == S_H2_SCORE)
+                        for (int r = 0; r < H2_ROWS; r = r + 1)
+                            score_h_r[r*`T*`SCORE_WIDTH +: `T*`SCORE_WIDTH] <= score_rows_comb[r];
+                    if (pstate == S_H6_PV)
+                        for (int r = 0; r < H6_ROWS; r = r + 1)
+                            ctx_r[(r*`D + base_d)*`WIDTH +: `HEAD_DIM*`WIDTH] <= ctx_rows_comb[r];
+                    if (en3)
+                        centered_h_r <= centered_h_comb;
+                    if (en4) begin
+                        exp_h_r <= exp_h_comb;
+                        sum_exp_h_r <= sum_exp_h_comb;
+                    end
+                    if (en5)
+                        prob_h_r <= prob_h_comb;
+                    ac <= ac + 5'd1;
+                    if (att_last)
+                        state <= S_RES1;
+                end
+`endif
                 S_RES1: begin
                     att_out_r <= att_out_comb;
                     state <= S_LN2;
