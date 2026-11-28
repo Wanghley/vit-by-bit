@@ -17,7 +17,9 @@
 `define HEAD_DIM 16
 `define DFF 128
 `define N_CLASSES 10
+`ifndef BLOCKS
 `define BLOCKS 6
+`endif
 
 // Widths of flattened buses. A matrix is stored row-major in one vector: element (i, j)
 // of a T x D matrix is at index i*D + j, element 0 in the least significant bits.

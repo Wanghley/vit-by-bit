@@ -53,8 +53,8 @@ BLOCK_TENSORS = {
 }
 
 OTHER_TENSORS = {
-    "encoder_norm/norm_weight": "encoder.6.weight",
-    "encoder_norm/norm_bias": "encoder.6.bias",
+    "encoder_norm/norm_weight": f"encoder.{BLOCKS}.weight",
+    "encoder_norm/norm_bias": f"encoder.{BLOCKS}.bias",
     "model_norm/norm_weight": "norm.weight",
     "model_norm/norm_bias": "norm.bias",
     "classifier/fc1_weight": "classifier.fc1.weight",

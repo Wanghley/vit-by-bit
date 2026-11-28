@@ -120,6 +120,12 @@ if [ "$BUILD" != build_16bit ] && grep -q "shift scales" "$GOLDEN/source.txt"; t
     DEFINES="$DEFINES +define+LIN_SHIFT"
 fi
 
+# Number of encoder blocks: VIT_BLOCKS, as in the Python scripts (default 6).
+if [ "${VIT_BLOCKS:-6}" != 6 ]; then
+    BUILD="${BUILD}_b${VIT_BLOCKS}"
+    DEFINES="$DEFINES +define+BLOCKS=${VIT_BLOCKS}"
+fi
+
 if [ -n "$OVERLAP" ]; then
     case "$BUILD" in
         *att8*) BUILD="${BUILD}_overlap"; DEFINES="$DEFINES +define+HEAD_OVERLAP" ;;

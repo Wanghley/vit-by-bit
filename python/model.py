@@ -2,6 +2,8 @@
 export scripts (embedding.*, encoder.N.*, norm.*, classifier.*).
 """
 
+import os
+
 import torch
 import torch.nn as nn
 
@@ -110,7 +112,7 @@ class VisionTransformer(nn.Module):
             block.attention.head_mask = None if mask is None else mask[layer]
 
 
-# D = 64, 6 blocks, 4 heads, MLP hidden 128, 4 x 4 patches, 10 classes.
+# D = 64, VIT_BLOCKS blocks (default 6), 4 heads, MLP hidden 128, 4 x 4 patches, 10 classes.
 def build_mnist_vit():
-    return VisionTransformer(n_channels=1, embed_dim=64, n_layers=6, n_attention_heads=4,
+    return VisionTransformer(n_channels=1, embed_dim=64, n_layers=int(os.environ.get("VIT_BLOCKS", "6")), n_attention_heads=4,
                              forward_mul=2, image_size=28, patch_size=4, n_classes=10)

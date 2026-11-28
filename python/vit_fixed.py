@@ -85,7 +85,7 @@ D = 64
 HEADS = 4
 HEAD_DIM = 16
 DFF = 128
-BLOCKS = 6
+BLOCKS = int(os.environ.get("VIT_BLOCKS", "6"))   # encoder blocks; the RTL gets +define+BLOCKS from run_sim.sh
 N_CLASSES = 10
 FRAC = 12
 ONE = 1 << FRAC
@@ -204,7 +204,7 @@ def float_forward(x, w, head_mask=None):
         h = _layer_norm(x, w[p + "norm2.weight"], w[p + "norm2.bias"])
         h = gelu(h @ w[p + "fc1.weight"].T + w[p + "fc1.bias"])
         x = x + h @ w[p + "fc2.weight"].T + w[p + "fc2.bias"]
-    x = _layer_norm(x, w["encoder.6.weight"], w["encoder.6.bias"])
+    x = _layer_norm(x, w[f"encoder.{BLOCKS}.weight"], w[f"encoder.{BLOCKS}.bias"])
     x = _layer_norm(x, w["norm.weight"], w["norm.bias"])
     c = np.tanh(x[:, 0, :] @ w["classifier.fc1.weight"].T + w["classifier.fc1.bias"])
     return c @ w["classifier.fc2.weight"].T + w["classifier.fc2.bias"]
@@ -391,7 +391,7 @@ class FixedPointViT:
         x = np.asarray(x, dtype=np.int64).reshape(T, D)
         for b in range(BLOCKS):
             x = self.block(x, b, mask[b])
-        x = self.layer_norm(x, self.w["encoder.6.weight"], self.w["encoder.6.bias"])
+        x = self.layer_norm(x, self.w[f"encoder.{BLOCKS}.weight"], self.w[f"encoder.{BLOCKS}.bias"])
         x = self.layer_norm(x, self.w["norm.weight"], self.w["norm.bias"])
         c = self.tanh_lut[self.linear(x[0], self.w["classifier.fc1.weight"], self.w["classifier.fc1.bias"]) - MIN16]
         logits = sat32(self.linear_acc(c, self.w["classifier.fc2.weight"], self.w["classifier.fc2.bias"]) >> FRAC)
