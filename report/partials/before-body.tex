@@ -1,0 +1,34 @@
+% Title block (academic technical-report style), abstract and keywords.
+\thispagestyle{plain}
+\begin{center}
+  \vspace*{-0.5em}
+  {\LARGE\bfseries $title$$if(pdf-subtitle)$:\\[0.15em] $pdf-subtitle$$endif$\par}
+  \vspace{1.3em}
+  {\large $for(authors)$\mbox{$it.name.literal$}$sep$\hspace{1.5em}$endfor$\par}
+  $if(group)$
+  \vspace{0.35em}
+  {\itshape $group$\par}
+  $endif$
+  \vspace{0.9em}
+  {$course$, $report-type$\par}
+  \vspace{0.2em}
+  {$date$\par}
+  $if(repo)$
+  \vspace{0.2em}
+  {\small Code and data: $repo$\par}
+  $endif$
+\end{center}
+$if(abstract)$
+\vspace{0.8em}
+\begin{addmargin}{2.5em}
+  \small
+  \centerline{\bfseries Abstract}
+  \vspace{0.45em}
+  \noindent $abstract$
+  $if(keywords)$
+  \par\vspace{0.6em}
+  \noindent\textbf{Keywords:} $for(keywords)$$keywords$$sep$, $endfor$.
+  $endif$
+\end{addmargin}
+$endif$
+\vspace{1.2em}

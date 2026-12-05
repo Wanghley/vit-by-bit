@@ -1,0 +1,268 @@
+<mxfile host="app.diagrams.net" version="24.7.0">
+  <diagram id="hw-overview" name="Hardware overview">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1580" pageHeight="930" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="How the ViT accelerator hardware fits together" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=22;fontColor=#1a1a1a;fontStyle=1;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="30" y="14" width="1500" height="36" as="geometry"/>
+        </mxCell>
+        <mxCell id="sub" value="Boxes inside boxes show which RTL file instantiates which. Arrows show the path one image takes through the hardware." style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=12;fontColor=#555555;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="30" y="50" width="1500" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb_l" value="&lt;b&gt;tb/tb_vit.sv&lt;/b&gt;&lt;br&gt;sends images + head mask" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#1a1a1a;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="30" y="136" width="170" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb_l_n" value="Reads data/embedding_input.txt (50 tokens × 64 values per image) and head_masks/*.txt (which heads to prune)." style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#555555;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="30" y="198" width="170" height="78" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb_r" value="&lt;b&gt;tb/tb_vit.sv&lt;/b&gt;&lt;br&gt;checks the result" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#1a1a1a;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1380" y="136" width="170" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="tb_r_n" value="Compares all 10 logits and the class with the bit-exact Python model (python/vit_fixed.py) and counts cycles." style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#555555;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="1380" y="198" width="170" height="78" as="geometry"/>
+        </mxCell>
+        <mxCell id="vt" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#444444;fontColor=#1a1a1a;fontSize=11;strokeWidth=2;arcSize=2;" vertex="1" parent="1">
+          <mxGeometry x="250" y="100" width="1080" height="266" as="geometry"/>
+        </mxCell>
+        <mxCell id="vt_t" value="&lt;b&gt;rtl/vit_top.sv&lt;/b&gt;  top level: 6 encoder blocks, the final stage and the weight memories" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=13;fontColor=#1a1a1a;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="262" y="104" width="900" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="blk0" value="&lt;b&gt;Block 0&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#1a1a1a;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="270" y="136" width="100" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="blk1" value="&lt;b&gt;Block 1&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#1a1a1a;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="390" y="136" width="100" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="blk2" value="&lt;b&gt;Block 2&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#1a1a1a;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="510" y="136" width="100" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="blk3" value="&lt;b&gt;Block 3&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#1a1a1a;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="630" y="136" width="100" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="blk4" value="&lt;b&gt;Block 4&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#1a1a1a;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="750" y="136" width="100" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="blk5" value="&lt;b&gt;Block 5&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#1a1a1a;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="870" y="136" width="100" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="fin" value="&lt;b&gt;final_stage.sv&lt;/b&gt;&lt;br&gt;2 × LayerNorm, then classifier" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1a1a1a;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="136" width="310" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_in" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="tb_l" target="blk0">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_b0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="blk0" target="blk1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_b1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="blk1" target="blk2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_b2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="blk2" target="blk3">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_b3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="blk3" target="blk4">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_b4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="blk4" target="blk5">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_bf" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="blk5" target="fin">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_out" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="fin" target="tb_r">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="bus" value="weight buses (constant values): each block gets its own slice; final_stage gets its LayerNorm and classifier weights" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="270" y="214" width="1040" height="22" as="geometry"/>
+        </mxCell>
+        <mxCell id="m1" value="&lt;b&gt;vit_weight_memory.sv&lt;/b&gt;&lt;br&gt;Q4.12 weights + biases, read from weights/ at sim start" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="270" y="262" width="330" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="m2" value="&lt;b&gt;vit_quant_memory.sv&lt;/b&gt;&lt;br&gt;INT8 weights + scales from quant/ (INT8 build only)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="630" y="262" width="330" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_m1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#6c8ebf;strokeWidth=1.5;exitX=0.5;exitY=0;entryX=0.1587;entryY=1;" edge="1" parent="1" source="m1" target="bus">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_m2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#6c8ebf;strokeWidth=1.5;exitX=0.5;exitY=0;entryX=0.5048;entryY=1;" edge="1" parent="1" source="m2" target="bus">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_bus0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#6c8ebf;strokeWidth=1.5;exitX=0.0481;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="bus" target="blk0">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_bus1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#6c8ebf;strokeWidth=1.5;exitX=0.1635;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="bus" target="blk1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_bus2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#6c8ebf;strokeWidth=1.5;exitX=0.2788;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="bus" target="blk2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_bus3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#6c8ebf;strokeWidth=1.5;exitX=0.3942;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="bus" target="blk3">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_bus4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#6c8ebf;strokeWidth=1.5;exitX=0.5096;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="bus" target="blk4">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_bus5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#6c8ebf;strokeWidth=1.5;exitX=0.6250;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="bus" target="blk5">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="e_busf" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#6c8ebf;strokeWidth=1.5;exitX=0.8510;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="bus" target="fin">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="vt_c" value="Block 0 to Block 5 are the same file (transformer_block_head_serial.sv) instantiated 6 times and chained with valid/ready handshakes. Each stage holds one image, so up to 7 images are in flight at once." style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#555555;fontStyle=2;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="270" y="322" width="1040" height="34" as="geometry"/>
+        </mxCell>
+        <mxCell id="zb" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;strokeWidth=2;arcSize=2;" vertex="1" parent="1">
+          <mxGeometry x="30" y="392" width="1520" height="290" as="geometry"/>
+        </mxCell>
+        <mxCell id="zb_t" value="&lt;b&gt;Inside each encoder block&lt;/b&gt; (orange): transformer_block_head_serial.sv, a state machine that handles one image at a time" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=13;fontColor=#1a1a1a;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="50" y="398" width="1450" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_ln1" value="&lt;b&gt;LN1: LayerNorm&lt;/b&gt;&lt;br&gt;norm_stage_50x64.v" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="50" y="464" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="grp" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontColor=#1a1a1a;fontSize=11;dashed=1;strokeWidth=2;arcSize=4;" vertex="1" parent="1">
+          <mxGeometry x="290" y="434" width="930" height="96" as="geometry"/>
+        </mxCell>
+        <mxCell id="grp_t" value="repeat for each kept head (pruned heads are skipped entirely)" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=10;fontColor=#555555;fontStyle=2;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="300" y="438" width="900" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_h1" value="&lt;b&gt;H1: Q, K, V&lt;/b&gt;&lt;br&gt;shared multiplier pool" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="310" y="464" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_h2" value="&lt;b&gt;H2: scores Q × Kᵀ&lt;/b&gt;&lt;br&gt;shared multiplier pool" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="540" y="464" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_h3" value="&lt;b&gt;H3 to H5: softmax&lt;/b&gt;&lt;br&gt;logic in the block + exp_lut.vh" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="770" y="464" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_h6" value="&lt;b&gt;H6: context P × V&lt;/b&gt;&lt;br&gt;shared multiplier pool" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1000" y="464" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_res1" value="&lt;b&gt;RES1: x + attention&lt;/b&gt;&lt;br&gt;residual_add_50x64.v" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1260" y="464" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_ln2" value="&lt;b&gt;LN2: LayerNorm&lt;/b&gt;&lt;br&gt;norm_stage_50x64.v" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="50" y="574" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_fc1" value="&lt;b&gt;FC1 (64 → 128)&lt;/b&gt;&lt;br&gt;shared multiplier pool" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="310" y="574" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_gelu" value="&lt;b&gt;GELU&lt;/b&gt;&lt;br&gt;gelu_stage_50x128.v + gelu_lut.vh" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="570" y="574" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_fc2" value="&lt;b&gt;FC2 (128 → 64)&lt;/b&gt;&lt;br&gt;shared multiplier pool" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="830" y="574" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="s_res2" value="&lt;b&gt;RES2: x + MLP&lt;/b&gt;&lt;br&gt;residual_add_50x64.v" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="1090" y="574" width="200" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="z1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="s_ln1" target="s_h1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="z2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="s_h1" target="s_h2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="z3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="s_h2" target="s_h3">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="z4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="s_h3" target="s_h6">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="z5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="s_h6" target="s_res1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="z6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="s_res1" target="s_ln2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="z7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="s_ln2" target="s_fc1">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="z8" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="s_fc1" target="s_gelu">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="z9" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="s_gelu" target="s_fc2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="z10" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="s_fc2" target="s_res2">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="zb_call" value="&lt;b&gt;Green steps are the 5 matrix multiplies.&lt;/b&gt; They all time-share ONE pool of 20,480 multiplier bricks inside this file (before: a separate, mostly idle multiplier array per layer)." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1a1a1a;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="50" y="640" width="1460" height="34" as="geometry"/>
+        </mxCell>
+        <mxCell id="zf" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;strokeWidth=2;arcSize=2;" vertex="1" parent="1">
+          <mxGeometry x="30" y="704" width="790" height="170" as="geometry"/>
+        </mxCell>
+        <mxCell id="zf_t" value="&lt;b&gt;Inside final_stage.sv&lt;/b&gt; (purple): three steps, one image at a time" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=13;fontColor=#1a1a1a;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="50" y="710" width="750" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="f_enc" value="&lt;b&gt;ENC: encoder LayerNorm&lt;/b&gt;&lt;br&gt;norm_stage_50x64.v" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="50" y="760" width="210" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="f_mod" value="&lt;b&gt;MOD: model LayerNorm&lt;/b&gt;&lt;br&gt;norm_stage_50x64.v" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="300" y="760" width="210" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="f_cls" value="&lt;b&gt;CLS: classifier on CLS token&lt;/b&gt;&lt;br&gt;classifier_head_64x10.v + tanh_lut.vh" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1a1a1a;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="550" y="760" width="240" height="64" as="geometry"/>
+        </mxCell>
+        <mxCell id="f1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="f_enc" target="f_mod">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="f2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#444444;strokeWidth=2;" edge="1" parent="1" source="f_mod" target="f_cls">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="zf_n" value="Output: 10 logits (32-bit each) and pred_class (the argmax). The result is held until the testbench takes it." style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#555555;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="50" y="832" width="740" height="34" as="geometry"/>
+        </mxCell>
+        <mxCell id="zs" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;strokeWidth=2;arcSize=2;" vertex="1" parent="1">
+          <mxGeometry x="840" y="704" width="710" height="170" as="geometry"/>
+        </mxCell>
+        <mxCell id="zs_t" value="&lt;b&gt;Shared files&lt;/b&gt; (included by the others, not instantiated)" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=13;fontColor=#1a1a1a;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="860" y="710" width="670" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="zs_b" value="&lt;b&gt;fixed_params.vh&lt;/b&gt;: sizes (50 tokens, D=64, 4 heads, 6 blocks) and build options; included by every file&lt;br&gt;&lt;b&gt;fixed_math.vh&lt;/b&gt;: saturation and square-root helpers&lt;br&gt;&lt;b&gt;exp_lut.vh, gelu_lut.vh, tanh_lut.vh&lt;/b&gt;: lookup tables for softmax, GELU and the classifier" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=top;fontSize=10;fontColor=#1a1a1a;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="860" y="736" width="670" height="66" as="geometry"/>
+        </mxCell>
+        <mxCell id="zs_leg" value="&lt;b&gt;linear_row_unit.sv&lt;/b&gt;: still compiled by run_sim.sh, but no longer instantiated by any file since the shared multiplier pool (commit e9704b84)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#555555;fontSize=10;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="860" y="808" width="670" height="52" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg0" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontColor=#1a1a1a;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="30" y="892" width="18" height="18" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg0_t" value="Memory" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=10;fontColor=#555555;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="54" y="888" width="225" height="26" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg1" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontColor=#1a1a1a;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="285" y="892" width="18" height="18" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg1_t" value="Encoder block" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=10;fontColor=#555555;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="309" y="888" width="225" height="26" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg2" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontColor=#1a1a1a;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="540" y="892" width="18" height="18" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg2_t" value="Final stage" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=10;fontColor=#555555;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="564" y="888" width="225" height="26" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg3" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#1a1a1a;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="795" y="892" width="18" height="18" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg3_t" value="Matrix multiply on the shared pool" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=10;fontColor=#555555;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="819" y="888" width="225" height="26" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg4" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontColor=#1a1a1a;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1050" y="892" width="18" height="18" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg4_t" value="Small combinational module" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=10;fontColor=#555555;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="1074" y="888" width="225" height="26" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg5" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#1a1a1a;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1305" y="892" width="18" height="18" as="geometry"/>
+        </mxCell>
+        <mxCell id="lg5_t" value="Testbench, shared file or inline logic" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;fontSize=10;fontColor=#555555;fontStyle=0;strokeColor=none;fillColor=none;spacing=2;" vertex="1" parent="1">
+          <mxGeometry x="1329" y="888" width="225" height="26" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

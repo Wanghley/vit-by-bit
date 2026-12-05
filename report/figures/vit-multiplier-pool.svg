@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 1005" width="720" height="1005" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+  <rect width="720" height="1005" fill="#FFFFFF"/>
+  <text x="24.0" y="29.8" text-anchor="start" fill="#111111" font-size="14.5" font-weight="700">(a) Shared composable multiplier pool (per encoder block)</text>
+  <rect x="96" y="48" width="164" height="46" fill="#FFFFFF" stroke="#111111" stroke-width="1.2" stroke-dasharray="5,4"/>
+  <text x="178.0" y="67.8" text-anchor="middle" fill="#111111" font-size="13" font-weight="700">FSM state &amp; tok</text>
+  <text x="178.0" y="83.4" text-anchor="middle" fill="#444444" font-size="11.5">H1, H2, H6, FC1, FC2</text>
+  <rect x="280" y="48" width="174" height="46" fill="#EAECEF" stroke="#111111" stroke-width="1.2"/>
+  <text x="367.0" y="67.8" text-anchor="middle" fill="#111111" font-size="13" font-weight="700">vit_quant_memory</text>
+  <text x="367.0" y="83.4" text-anchor="middle" fill="#444444" font-size="11.5">INT8 ROM (w8, xm, ym)</text>
+  <rect x="474" y="48" width="174" height="46" fill="#FFFFFF" stroke="#111111" stroke-width="1.2"/>
+  <text x="561.0" y="67.8" text-anchor="middle" fill="#111111" font-size="13" font-weight="700">vit_weight_memory</text>
+  <text x="561.0" y="83.4" text-anchor="middle" fill="#444444" font-size="11.5">16-bit ROM (w16, bias)</text>
+  <polyline points="178.0,94.0 178.0,114.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polyline points="367.0,94.0 367.0,114.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polyline points="561.0,94.0 561.0,114.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polyline points="178.0,114.0 561.0,114.0" fill="none" stroke="#111111" stroke-width="1.5"/>
+  <polyline points="196.0,114.0 196.0,138.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="196.0,138.0 192.4,131.0 199.6,131.0" fill="#111111"/>
+  <polyline points="548.0,114.0 548.0,138.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="548.0,138.0 544.4,131.0 551.6,131.0" fill="#111111"/>
+  <text x="106.0" y="158.1" text-anchor="end" fill="#111111" font-size="11.5" font-weight="400">active reg</text>
+  <text x="106.0" y="173.1" text-anchor="end" fill="#111111" font-size="11.5" font-weight="400">(50x64/128)</text>
+  <polyline points="110.0,163.0 132.0,163.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="132.0,163.0 125.0,166.6 125.0,159.4" fill="#111111"/>
+  <rect x="132" y="138" width="130" height="50" fill="#FFFFFF" stroke="#111111" stroke-width="1.2"/>
+  <text x="197.0" y="159.5" text-anchor="middle" fill="#111111" font-size="13" font-weight="700">Operand Mux</text>
+  <text x="197.0" y="176.5" text-anchor="middle" fill="#444444" font-size="11">route + INT8 quant</text>
+  <rect x="284" y="138" width="178" height="50" fill="#EAECEF" stroke="#111111" stroke-width="1.8"/>
+  <text x="373.0" y="159.5" text-anchor="middle" fill="#111111" font-size="13" font-weight="700">Multiplier Pool</text>
+  <text x="373.0" y="176.5" text-anchor="middle" fill="#444444" font-size="11">20,480 bricks (81,920 9x9)</text>
+  <rect x="484" y="138" width="130" height="50" fill="#FFFFFF" stroke="#111111" stroke-width="1.2"/>
+  <text x="549.0" y="159.5" text-anchor="middle" fill="#111111" font-size="13" font-weight="700">Adder Trees</text>
+  <text x="549.0" y="176.5" text-anchor="middle" fill="#444444" font-size="11">tree_sum + rescale</text>
+  <polyline points="262.0,163.0 284.0,163.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="284.0,163.0 277.0,166.6 277.0,159.4" fill="#111111"/>
+  <polyline points="462.0,163.0 484.0,163.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="484.0,163.0 477.0,166.6 477.0,159.4" fill="#111111"/>
+  <polyline points="614.0,163.0 636.0,163.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="636.0,163.0 629.0,166.6 629.0,159.4" fill="#111111"/>
+  <text x="640.0" y="158.1" text-anchor="start" fill="#111111" font-size="11.5" font-weight="400">multi-row</text>
+  <text x="640.0" y="173.1" text-anchor="start" fill="#111111" font-size="11.5" font-weight="400">output</text>
+  <text x="360.0" y="211.5" text-anchor="middle" fill="#444444" font-size="11.5" font-weight="400" font-style="italic">1 brick (4 x 9x9) = 4 x INT8 products (linear) or 1 x 16x16 product (attn / 16b);  94-100% utilized</text>
+  <polyline points="24.0,230.0 696.0,230.0" fill="none" stroke="#CCCCCC" stroke-width="0.8"/>
+  <text x="24.0" y="257.8" text-anchor="start" fill="#111111" font-size="14.5" font-weight="700">(b) Encoder block datapath with shared pool (cycles: 16-bit / INT8)</text>
+  <polyline points="368.0,274.0 368.0,318.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="368.0,318.0 364.4,311.0 371.6,311.0" fill="#111111"/>
+  <text x="378.0" y="288.5" text-anchor="start" fill="#333333" font-size="11.5" font-weight="400">x_r (50x64), mask_r   [IDLE, 1c]</text>
+  <polyline points="368.0,300.0 68.0,300.0 68.0,568.0 353.0,568.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="353.0,568.0 346.0,571.6 346.0,564.4" fill="#111111"/>
+  <text x="62.0" y="436.5" text-anchor="end" fill="#333333" font-size="11.5" font-weight="400" font-style="italic">x_r</text>
+  <rect x="283" y="318" width="170" height="42" fill="#FFFFFF" stroke="#111111" stroke-width="1.2"/>
+  <text x="368.0" y="336.1" text-anchor="middle" fill="#111111" font-size="13.5" font-weight="700">LayerNorm 1</text>
+  <text x="368.0" y="350.3" text-anchor="middle" fill="#444444" font-size="11.5">u_norm1  (1c)</text>
+  <polyline points="368.0,360.0 368.0,392.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="368.0,392.0 364.4,385.0 371.6,385.0" fill="#111111"/>
+  <text x="378.0" y="377.5" text-anchor="start" fill="#333333" font-size="11.5" font-weight="400" font-style="italic">norm1_r</text>
+  <rect x="104" y="392" width="564" height="134" fill="#FFFFFF" stroke="#111111" stroke-width="1.1" stroke-dasharray="5,4"/>
+  <text x="116.0" y="410.9" text-anchor="start" fill="#111111" font-size="12" font-weight="700">Head loop: per kept head (mask_r[h] = 1; skipped = 0c)</text>
+  <rect x="118" y="426" width="118" height="50" fill="#EAECEF" stroke="#111111" stroke-width="1.2"/>
+  <text x="177.0" y="447.5" text-anchor="middle" fill="#111111" font-size="13.5" font-weight="700">Q, K, V</text>
+  <text x="177.0" y="464.5" text-anchor="middle" fill="#444444" font-size="11.5">64-&gt;16  (9c / 2c)</text>
+  <rect x="258" y="426" width="118" height="50" fill="#EAECEF" stroke="#111111" stroke-width="1.2"/>
+  <text x="317.0" y="447.5" text-anchor="middle" fill="#111111" font-size="13.5" font-weight="700">Q K^T / 4</text>
+  <text x="317.0" y="464.5" text-anchor="middle" fill="#444444" font-size="11.5">13c / 2c</text>
+  <rect x="398" y="426" width="124" height="50" fill="#FFFFFF" stroke="#111111" stroke-width="1.2"/>
+  <text x="460.0" y="447.5" text-anchor="middle" fill="#111111" font-size="13.5" font-weight="700">Softmax</text>
+  <text x="460.0" y="464.5" text-anchor="middle" fill="#444444" font-size="11.5">max, exp, div (3c)</text>
+  <rect x="544" y="426" width="110" height="50" fill="#EAECEF" stroke="#111111" stroke-width="1.2"/>
+  <text x="599.0" y="447.5" text-anchor="middle" fill="#111111" font-size="13.5" font-weight="700">P V</text>
+  <text x="599.0" y="464.5" text-anchor="middle" fill="#444444" font-size="11.5">2c / 2c</text>
+  <polyline points="236.0,451.0 258.0,451.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="258.0,451.0 251.0,454.6 251.0,447.4" fill="#111111"/>
+  <polyline points="376.0,451.0 398.0,451.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="398.0,451.0 391.0,454.6 391.0,447.4" fill="#111111"/>
+  <polyline points="522.0,451.0 544.0,451.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="544.0,451.0 537.0,454.6 537.0,447.4" fill="#111111"/>
+  <text x="241.0" y="486.2" text-anchor="middle" fill="#555555" font-size="10.5" font-weight="400" font-style="italic">q/k/v_r</text>
+  <text x="384.5" y="486.2" text-anchor="middle" fill="#555555" font-size="10.5" font-weight="400" font-style="italic">score_r</text>
+  <text x="530.0" y="486.2" text-anchor="middle" fill="#555555" font-size="10.5" font-weight="400" font-style="italic">prob_r</text>
+  <polyline points="599.0,476.0 599.0,512.0 177.0,512.0 177.0,476.0" fill="none" stroke="#111111" stroke-width="1.0" stroke-dasharray="5,4"/>
+  <polygon points="177.0,476.0 180.6,483.0 173.4,483.0" fill="#111111"/>
+  <rect x="322" y="501" width="120" height="20" fill="#FFFFFF"/>
+  <text x="382.0" y="513.3" text-anchor="middle" fill="#333333" font-size="11" font-weight="400" font-style="italic">next kept head</text>
+  <polyline points="368.0,526.0 368.0,553.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="368.0,553.0 364.4,546.0 371.6,546.0" fill="#111111"/>
+  <text x="378.0" y="541.5" text-anchor="start" fill="#333333" font-size="11.5" font-weight="400" font-style="italic">ctx_r</text>
+  <circle cx="368" cy="568" r="15" fill="#FFFFFF" stroke="#111111" stroke-width="1.2"/>
+  <text x="368" y="573.5" text-anchor="middle" fill="#111111" font-size="16" font-weight="700">+</text>
+  <text x="390.0" y="570.3" text-anchor="start" fill="#555555" font-size="11" font-weight="400">u_residual1 (1c)</text>
+  <polyline points="368.0,583.0 368.0,622.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="368.0,622.0 364.4,615.0 371.6,615.0" fill="#111111"/>
+  <text x="378.0" y="600.5" text-anchor="start" fill="#333333" font-size="11.5" font-weight="400" font-style="italic">att_out_r</text>
+  <polyline points="368.0,602.0 68.0,602.0 68.0,909.0 353.0,909.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="353.0,909.0 346.0,912.6 346.0,905.4" fill="#111111"/>
+  <text x="62.0" y="756.5" text-anchor="end" fill="#333333" font-size="11.5" font-weight="400" font-style="italic">att_out_r</text>
+  <rect x="283" y="622" width="170" height="42" fill="#FFFFFF" stroke="#111111" stroke-width="1.2"/>
+  <text x="368.0" y="640.1" text-anchor="middle" fill="#111111" font-size="13.5" font-weight="700">LayerNorm 2</text>
+  <text x="368.0" y="654.3" text-anchor="middle" fill="#444444" font-size="11.5">u_norm2  (1c)</text>
+  <polyline points="368.0,664.0 368.0,690.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="368.0,690.0 364.4,683.0 371.6,683.0" fill="#111111"/>
+  <text x="378.0" y="679.5" text-anchor="start" fill="#333333" font-size="11.5" font-weight="400" font-style="italic">norm2_r</text>
+  <rect x="273" y="690" width="190" height="42" fill="#EAECEF" stroke="#111111" stroke-width="1.2"/>
+  <text x="368.0" y="708.1" text-anchor="middle" fill="#111111" font-size="13.5" font-weight="700">FC1  (64 -&gt; 128)</text>
+  <text x="368.0" y="722.3" text-anchor="middle" fill="#444444" font-size="11.5">2 or 10 rows/c  (25c / 5c)</text>
+  <polyline points="368.0,732.0 368.0,758.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="368.0,758.0 364.4,751.0 371.6,751.0" fill="#111111"/>
+  <text x="378.0" y="747.5" text-anchor="start" fill="#333333" font-size="11.5" font-weight="400" font-style="italic">fc1_r</text>
+  <rect x="283" y="758" width="170" height="42" fill="#FFFFFF" stroke="#111111" stroke-width="1.2"/>
+  <text x="368.0" y="776.1" text-anchor="middle" fill="#111111" font-size="13.5" font-weight="700">GELU</text>
+  <text x="368.0" y="790.3" text-anchor="middle" fill="#444444" font-size="11.5">gelu_lut  (1c)</text>
+  <polyline points="368.0,800.0 368.0,826.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="368.0,826.0 364.4,819.0 371.6,819.0" fill="#111111"/>
+  <text x="378.0" y="815.5" text-anchor="start" fill="#333333" font-size="11.5" font-weight="400" font-style="italic">gelu_r</text>
+  <rect x="273" y="826" width="190" height="42" fill="#EAECEF" stroke="#111111" stroke-width="1.2"/>
+  <text x="368.0" y="844.1" text-anchor="middle" fill="#111111" font-size="13.5" font-weight="700">FC2  (128 -&gt; 64)</text>
+  <text x="368.0" y="858.3" text-anchor="middle" fill="#444444" font-size="11.5">2 or 10 rows/c  (25c / 5c)</text>
+  <polyline points="368.0,868.0 368.0,894.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="368.0,894.0 364.4,887.0 371.6,887.0" fill="#111111"/>
+  <text x="378.0" y="883.5" text-anchor="start" fill="#333333" font-size="11.5" font-weight="400" font-style="italic">fc2_r</text>
+  <circle cx="368" cy="909" r="15" fill="#FFFFFF" stroke="#111111" stroke-width="1.2"/>
+  <text x="368" y="914.5" text-anchor="middle" fill="#111111" font-size="16" font-weight="700">+</text>
+  <text x="390.0" y="911.3" text-anchor="start" fill="#555555" font-size="11" font-weight="400">u_residual2 (1c)</text>
+  <polyline points="368.0,924.0 368.0,956.0" fill="none" stroke="#111111" stroke-width="1.2"/>
+  <polygon points="368.0,956.0 364.4,949.0 371.6,949.0" fill="#111111"/>
+  <text x="378.0" y="942.5" text-anchor="start" fill="#333333" font-size="11.5" font-weight="400">y_r (50x64)   [DONE, 1+c]</text>
+  <polyline points="24.0,968.0 696.0,968.0" fill="none" stroke="#CCCCCC" stroke-width="0.8"/>
+  <rect x="26" y="978" width="16" height="16" fill="#EAECEF" stroke="#111111" stroke-width="1.1"/>
+  <text x="50.0" y="988.5" text-anchor="start" fill="#222222" font-size="11.5" font-weight="400">Time-shared on 20,480-brick pool (a):  occupancy = 57 + 27h (16-bit)  |  17 + 9h (LINEAR_INT8)</text>
+</svg>

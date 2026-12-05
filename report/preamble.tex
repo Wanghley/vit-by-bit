@@ -1,0 +1,142 @@
+% ---------------------------------------------------------------------------
+% ViT-by-Bit report: PDF look (XeLaTeX + KOMA-Script scrartcl).
+% Academic technical-report style: Times-like serif text and maths, bold
+% numbered headings, indented paragraphs, plain numbered captions.
+% The HTML version has its own design (theme.scss).
+% ---------------------------------------------------------------------------
+
+% Fonts (shipped with TeX Live, loaded by file name)
+\setmainfont{STIXTwoText}[
+  Extension      = .otf,
+  UprightFont    = *-Regular,
+  ItalicFont     = *-Italic,
+  BoldFont       = *-Bold,
+  BoldItalicFont = *-BoldItalic]
+\setmonofont{IBMPlexMono}[
+  Extension      = .otf,
+  UprightFont    = *-Regular,
+  ItalicFont     = *-Italic,
+  BoldFont       = *-SemiBold,
+  Scale          = 0.86]
+\setmathfont{STIXTwoMath-Regular.otf}
+
+% Colours. Links are dark blue; the part colours are kept so that the
+% Lua filter's colour argument stays valid, but the PDF no longer uses them.
+\definecolor{linkblue}{HTML}{1A3D8F}
+\definecolor{ink}{HTML}{000000}
+\definecolor{rulegrey}{HTML}{BBBBBB}
+\definecolor{accent}{HTML}{1A3D8F}
+\definecolor{prune}{HTML}{1A3D8F}
+\definecolor{int8}{HTML}{1A3D8F}
+\definecolor{basegrey}{HTML}{1A3D8F}
+
+% Packages
+\usepackage{float}
+\usepackage{newunicodechar}
+\usepackage{needspace}% keeps short tables in one piece (see the Lua filter)
+\newunicodechar{→}{\ensuremath{\rightarrow}}% not in STIX Two Text
+\usepackage{booktabs}
+\usepackage{etoolbox}
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+
+% Paragraphs: indented first lines, no space between paragraphs
+\setlength{\parindent}{1.5em}
+
+% Line breaking
+\setlength{\emergencystretch}{3em}
+\let\oldunderscore\_
+\renewcommand{\_}{\oldunderscore\allowbreak}
+\raggedbottom
+\widowpenalty=10000
+\clubpenalty=10000
+
+% Headings: classic bold serif, numbered (no period after the number)
+\KOMAoptions{numbers=noendperiod}
+\setkomafont{disposition}{\normalfont\bfseries}
+\setkomafont{section}{\Large}
+\setkomafont{subsection}{\large}
+\setkomafont{subsubsection}{\normalsize}
+\setkomafont{paragraph}{\normalfont\bfseries}
+\RedeclareSectionCommand[beforeskip=-20pt plus -4pt minus -2pt, afterskip=9pt]{section}
+\RedeclareSectionCommand[beforeskip=-14pt plus -3pt minus -2pt, afterskip=6pt]{subsection}
+\RedeclareSectionCommand[beforeskip=-11pt plus -2pt minus -2pt, afterskip=4pt]{subsubsection}
+% Appendix headings read "Appendix A: Title" (\vbbappendix is emitted by the Lua filter)
+\newcommand*{\vbbappendix}{%
+  \appendix
+  \renewcommand*{\sectionformat}{\appendixname~\thesection:\enskip}}
+
+% Table of contents
+\setkomafont{sectionentry}{\normalfont\bfseries}
+\DeclareTOCStyleEntry[beforeskip=2pt plus 1pt, numwidth=1.6em]{tocline}{section}
+
+% Running head and page numbers
+\usepackage{scrlayer-scrpage}
+\clearpairofpagestyles
+\setkomafont{pageheadfoot}{\normalfont\footnotesize\itshape}
+\setkomafont{pagenumber}{\normalfont\small}
+\ihead{ViT-by-Bit: Accelerating a Vision Transformer in Hardware}
+\ohead{ELEC 515 Course Project}
+\cfoot*{\pagemark}
+\KOMAoptions{headsepline=0.4pt}
+\pagestyle{scrheadings}
+
+% Captions: "Figure 1: ...", "Table 1: ...", small, centred when short
+\usepackage{caption}
+\captionsetup{
+  font=small,
+  labelfont=bf,
+  labelsep=colon,
+  format=plain,
+  justification=justified,
+  singlelinecheck=true,
+  skip=6pt}
+\captionsetup[table]{position=top}
+
+% Tables: small serif with tabular figures and booktabs rules
+\AtBeginEnvironment{longtable}{\small\addfontfeatures{Numbers=Monospaced}}
+\setlength{\heavyrulewidth}{0.8pt}
+\setlength{\lightrulewidth}{0.4pt}
+\renewcommand{\arraystretch}{1.15}
+
+% Lists
+\setlength{\leftmargini}{1.8em}
+
+% Summary at the start of each part (Goal / Approach / Result):
+% a ruled, unfilled box in small type, like a structured abstract.
+% The colour argument is accepted and ignored.
+\newtcolorbox{partsummary}[1]{
+  enhanced, breakable,
+  colback=white, colframe=black,
+  boxrule=0pt, toprule=0.6pt, bottomrule=0.6pt, arc=0pt, outer arc=0pt,
+  left=0pt, right=0pt, top=6pt, bottom=6pt,
+  before skip=6pt, after skip=14pt,
+  fontupper=\small}
+\newcommand{\psmlabel}[1]{\textbf{#1}\hfil}
+\AtBeginEnvironment{partsummary}{%
+  \setlength{\parindent}{0pt}%
+  \renewenvironment{description}
+    {\list{}{%
+      \setlength{\labelwidth}{4.8em}%
+      \setlength{\labelsep}{0.8em}%
+      \setlength{\leftmargin}{5.6em}%
+      \setlength{\itemsep}{3pt}%
+      \setlength{\parsep}{0pt}%
+      \setlength{\topsep}{0pt}%
+      \let\makelabel\psmlabel}}
+    {\endlist}}
+
+% Code blocks: slightly smaller so 80-column commands fit the measure
+\AtBeginDocument{%
+  \RecustomVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\},fontsize=\small}}
+
+% Answer box (Part 1 questions): thin frame with a bold title line
+\newtcolorbox{answerbox}[1]{
+  enhanced,
+  colback=white, colframe=black,
+  boxrule=0.5pt, arc=0pt, outer arc=0pt,
+  left=10pt, right=10pt, top=4pt, bottom=8pt,
+  before skip=12pt, after skip=14pt,
+  title={#1}, fonttitle={\bfseries}, coltitle=black, colbacktitle=white,
+  titlerule=0pt, lefttitle=10pt, toptitle=8pt, bottomtitle=0pt,
+  before upper={\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}}}

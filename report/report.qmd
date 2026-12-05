@@ -1,41 +1,95 @@
 ---
-title: "Accelerating a Vision Transformer in Hardware"
-subtitle: "ELEC 515 · Final project report"
+title: "ViT-by-Bit"
+subtitle: "Accelerating a Vision Transformer in hardware"
+pagetitle: "ViT-by-Bit: accelerating a Vision Transformer in hardware"
+pdf-subtitle: "Accelerating a Vision Transformer in Hardware"
+course: "ELEC 515 Course Project"
+report-type: "Final Report"
+repo: "[github.com/jforozcoo/vit-by-bit](https://github.com/jforozcoo/vit-by-bit)"
 author:
-  - name: "[Group name]"
-    affiliation: "Rice University / George R. Brown School of Engineering / "
+  - name: "Wanghley Soares Martins"
+  - name: "Joaquin Orozco Orozco"
+  - name: "Giovanni Sirtori"
+  - name: "Shaharyar Ahmed Khan Tareen"
+  - name: "Wen-Yu Teng"
 date: last-modified
 date-format: "MMMM D, YYYY"
-description: "A polished, reproducible report template for the ViT hardware accelerator project."
-keywords: [Vision Transformer, hardware acceleration, pruning, quantization, MNIST]
+abstract: |
+  We study how two model-compression techniques, attention-head pruning and INT8 post-training
+  quantization, translate into clock cycles on a cycle-accurate SystemVerilog accelerator for a
+  six-block Vision Transformer that classifies MNIST digits. The provided 16-bit design classifies
+  one image in 4,311 cycles at 99.46 % accuracy. We first derive this number from the RTL
+  schedule. Pruning heads reduces latency by 153 cycles per removed head, but improves throughput
+  only when it shortens the slowest encoder block. INT8 linear layers cost no measurable accuracy
+  and give a 1.45× speed-up, well below the 4× increase in linear units, because most cycles are
+  spent in the attention products. Combined with a balanced mask, the provided hardware reaches
+  1.89×. For the bonus part we redesigned the encoder datapath around a single time-shared pool of
+  multipliers, quantized the attention products, overlapped consecutive heads and removed one
+  encoder block. The final design classifies an image in **138 cycles (31.2× faster)** at
+  **98.56 %** accuracy, with fewer multipliers than the original, and matches its updated golden
+  model bit for bit.
+keywords: [Vision Transformer, hardware acceleration, head pruning, INT8 quantization, MNIST, SystemVerilog]
 lang: en
+bibliography: references.bib
+csl: ieee.csl
+link-citations: true
+number-sections: true
+crossref:
+  chapters: false
+filters:
+  - path: filters/part-summary.lua
+    at: pre-ast
 format:
   html:
+    theme: [default, theme.scss]
+    title-block-style: none
     toc: true
     toc-depth: 2
-    toc-title: "On this page"
-    number-sections: true
+    toc-location: left
+    toc-title: "Contents"
+    number-offset: [-1]
     smooth-scroll: true
-    code-fold: true
-    code-tools: true
-    code-overflow: wrap
     anchor-sections: true
     html-math-method: katex
-    self-contained: false
-    css: report.css
-
+    embed-resources: true
+    lightbox: true
+    tbl-cap-location: top
+    grid:
+      sidebar-width: 250px
+      body-width: 780px
+      margin-width: 150px
+      gutter-width: 2.5rem
+    include-in-header:
+      text: |
+        <link rel="preconnect" href="https://fonts.googleapis.com" data-external="1">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin data-external="1">
+        <link rel="stylesheet" data-external="1" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
   pdf:
-    documentclass: article
+    documentclass: scrartcl
+    papersize: letter
     fontsize: 11pt
-    geometry: margin=1in
+    geometry:
+      - top=1in
+      - bottom=1in
+      - left=1.15in
+      - right=1.15in
+      - headsep=0.25in
+    linestretch: 1.05
+    indent: true
     toc: true
-    toc-depth: 2
-    number-sections: true
-    linkcolor: blue
-    urlcolor: blue
-    citecolor: blue
+    toc-depth: 1
+    toc-title: "Contents"
+    pdf-engine: xelatex
     colorlinks: true
-    pdf-engine: pdflatex
+    linkcolor: linkblue
+    urlcolor: linkblue
+    citecolor: linkblue
+    tbl-cap-location: top
+    fig-pos: "htbp"
+    include-in-header: preamble.tex
+    template-partials:
+      - partials/before-body.tex
+      - partials/toc.tex
 execute:
   echo: false
   warning: false
@@ -43,246 +97,1074 @@ execute:
 ---
 
 <!--
-  HOW TO USE THIS TEMPLATE
-  1. Replace bracketed text such as [Group name] and [your result].
-  2. Add figures to report/figures/ and reference them with include_graphics().
-  3. Turn `echo: true` on for individual reproducibility code cells.
-  4. Render from the repository root with: quarto render report/report.qmd
+  Render from the repository root:
+    quarto render report/report.qmd            # HTML and PDF
+    quarto render report/report.qmd --to pdf   # PDF only (Canvas submission)
+  Look and feel: theme.scss (HTML), preamble.tex and partials/ (PDF), filters/part-summary.lua (both).
+  Remaining placeholders: the contributions table.
 -->
 
+::: {.content-visible when-format="html"}
+::: {.hero}
 ```{=html}
-<header class="report-hero">
-  <div class="hero-grid"></div>
-  <div class="hero-copy">
-    <div class="eyebrow"><span class="eyebrow-dot"></span> ELEC 415/515 · hardware systems</div>
-    <h1>Accelerating a<br><em>Vision Transformer</em><br>in hardware.</h1>
-    <p class="hero-lede">A measured study of attention-head pruning and INT8 quantization on a cycle-accurate MNIST accelerator.</p>
-    <div class="hero-meta">
-      <span>[Group name]</span><span class="meta-rule"></span><span>[Member 01 · Member 02 · Member 03]</span>
-    </div>
-  </div>
-  <div class="hero-visual" aria-hidden="true">
-    <div class="orbit orbit-one"></div>
-    <div class="orbit orbit-two"></div>
-    <div class="chip">
-      <span class="chip-label">ViT</span>
-      <span class="chip-line"></span>
-      <span class="chip-line short"></span>
-      <span class="chip-pin pin-a"></span><span class="chip-pin pin-b"></span>
-      <span class="chip-pin pin-c"></span><span class="chip-pin pin-d"></span>
-    </div>
-    <div class="pulse pulse-one"></div><div class="pulse pulse-two"></div>
-  </div>
-  <div class="hero-footer"><span>MNIST · 10 classes</span><span>Pruning + quantization</span><span>Cycle-accurate RTL</span></div>
-</header>
-```
-
-::: {.metric-rail}
-::: {.metric}
-<span class="metric-value">99.46%</span>
-<span class="metric-label">baseline accuracy</span>
-:::
-::: {.metric}
-<span class="metric-value">6 × 4</span>
-<span class="metric-label">blocks × heads</span>
-:::
-::: {.metric}
-<span class="metric-value">INT8</span>
-<span class="metric-label">target datapath</span>
-:::
-::: {.metric metric-accent}
-<span class="metric-value">[—]</span>
-<span class="metric-label">best speed-up</span>
-:::
-:::
-
-## Executive summary
-
-::: {.summary-grid}
-::: {.summary-copy}
-This report documents our path from a trained Vision Transformer to a smaller, faster hardware implementation. We first establish a bit-exact baseline, then measure the effect of removing attention heads and quantizing linear layers.
-
-The central question is simple: **how much hardware work can we remove before the model stops being useful?** Every claim below is tied to two measurements—test accuracy and clock cycles—and can be reproduced from the scripts in this repository.
-:::
-::: {.summary-note}
-### Read this report
-
-**01** · Baseline and setup  
-**02** · Hardware anatomy  
-**03** · Head pruning  
-**04** · INT8 quantization  
-**05** · Conclusions
-:::
-:::
-
-::: {.callout-note}
-## At a glance
-
-**Headline result:** [In one sentence, state the best accuracy / cycle trade-off you found.]  
-**Recommendation:** [Which configuration should be used, and why?]  
-**Reproducibility:** All experiments were run with `[commit / environment / command]`.
-:::
-
-## 1. Baseline & setup
-
-### 1.1 Objective
-
-State the engineering objective in two or three sentences. A strong version connects the model-level change to the hardware-level consequence: reducing attention heads should reduce useful work, while INT8 arithmetic should reduce datapath cost and memory footprint.
-
-### 1.2 Starting point
-
-| Component | Baseline |
-|---|---:|
-| Dataset | MNIST |
-| Input | 28 × 28 grayscale image |
-| Embedding size | 64 |
-| Encoder blocks | 6 |
-| Attention heads / block | 4 |
-| Numeric format | Fixed-point baseline |
-| Test accuracy | **99.46%** |
-| Hardware | SystemVerilog + Verilator |
-
-### 1.3 Reproduction
-
-Describe the environment and commands used to establish the baseline. Keep the commands copy-pasteable so a reader can verify the report without guessing.
-
-```bash
-# Example — replace with the exact commands used for your run.
-conda env create -f environment.yml
-conda activate vit-accel
-python python/eval_fixed.py
-./run_sim.sh
-```
-
-::: {.callout-important}
-### Baseline gate
-
-Do not compare compressed models against an unverified baseline. Record the baseline accuracy, predicted outputs, and cycle count first; the RTL testbench should agree with the Python golden model before any optimization is evaluated.
-:::
-
-## 2. Understand the hardware
-
-### 2.1 Data path
-
-Explain the journey of one image through the accelerator: patch/token formation, encoder blocks, attention, feed-forward layers, residual connections, normalization, and classifier output.
-
-```{=html}
-<div class="flow">
-  <div class="flow-node"><span>01</span><strong>Image</strong><small>28 × 28</small></div>
-  <div class="flow-arrow">→</div>
-  <div class="flow-node"><span>02</span><strong>Tokens</strong><small>embedding = 64</small></div>
-  <div class="flow-arrow">→</div>
-  <div class="flow-node flow-node-active"><span>03</span><strong>Encoder</strong><small>6 blocks · 4 heads</small></div>
-  <div class="flow-arrow">→</div>
-  <div class="flow-node"><span>04</span><strong>Classifier</strong><small>10 logits</small></div>
+<p class="hero-course"><span>ELEC 515 course project</span><span>Final report</span></p>
+<h1 class="hero-title">ViT-by-Bit</h1>
+<p class="hero-subtitle">Accelerating a Vision Transformer in hardware</p>
+<figure class="staircase" aria-labelledby="stair-caption">
+  <figcaption id="stair-caption" class="stair-caption">Clock cycles to classify one MNIST image</figcaption>
+  <p class="stair-legend"><span style="--c:#9CA3AD">Provided</span><span style="--c:#B83240">Part 2, pruning</span><span style="--c:#1E7B4F">Part 3, INT8</span><span style="--c:#2547C9">Part 4, hardware redesign</span></p>
+  <ol>
+    <li data-part="base" style="--w:100%;--i:0"><span class="stair-label">Provided design</span><span class="stair-track"><span class="stair-bar"></span><span class="stair-value">4,311</span></span></li>
+    <li data-part="prune" style="--w:57.41%;--i:1"><span class="stair-label">Balanced head pruning</span><span class="stair-track"><span class="stair-bar"></span><span class="stair-value">2,475</span></span></li>
+    <li data-part="int8" style="--w:36.81%;--i:2"><span class="stair-label">INT8 linear layers</span><span class="stair-track"><span class="stair-bar"></span><span class="stair-value">1,587</span></span></li>
+    <li data-part="redesign" style="--w:4.80%;--i:3"><span class="stair-label">Shared multiplier pool</span><span class="stair-track"><span class="stair-bar"></span><span class="stair-value">207</span></span></li>
+    <li data-part="redesign" style="--w:4.24%;--i:4"><span class="stair-label">INT8 attention products</span><span class="stair-track"><span class="stair-bar"></span><span class="stair-value">183</span></span></li>
+    <li data-part="redesign" style="--w:4.24%;--i:5"><span class="stair-label">Shift-only conversions</span><span class="stair-track"><span class="stair-bar"></span><span class="stair-value">183</span></span></li>
+    <li data-part="redesign" style="--w:3.83%;--i:6"><span class="stair-label">Overlapped heads</span><span class="stair-track"><span class="stair-bar"></span><span class="stair-value">165</span></span></li>
+    <li data-part="redesign" class="stair-final" style="--w:3.20%;--i:7"><span class="stair-label">Five encoder blocks</span><span class="stair-track"><span class="stair-bar"></span><span class="stair-value">138</span></span></li>
+  </ol>
+  <p class="stair-callout"><strong>31.2× faster</strong>than the provided design, at 98.56&nbsp;% test accuracy with fewer multipliers</p>
+</figure>
+<div class="hero-byline">
+  <div>Wanghley Soares Martins, Joaquin Orozco Orozco, Giovanni Sirtori, Shaharyar Ahmed Khan Tareen and Wen-Yu Teng</div>
+  <div class="hero-meta">Code and data<br><a href="https://github.com/jforozcoo/vit-by-bit">github.com/jforozcoo/vit-by-bit</a></div>
 </div>
 ```
 
-![Replace with your annotated block diagram.](figures/hardware-block-diagram.svg){#fig:hardware-diagram fig-align="center" width="100%"}
-
-*Figure 1. High-level data path. Annotate the final version with the modules and interfaces you actually inspected.*
-
-### 2.2 Where time goes
-
-Use this section to identify the dominant cycle consumers. Reference the relevant RTL modules and explain why the chosen optimization should affect those modules.
-
-| Stage | RTL module | Role | Share of cycles |
-|---|---|---|---:|
-| Attention | `[file / module]` | `[what it computes]` | `[—]%` |
-| Feed-forward | `[file / module]` | `[what it computes]` | `[—]%` |
-| Normalization | `[file / module]` | `[what it computes]` | `[—]%` |
-| Classifier | `[file / module]` | `[what it computes]` | `[—]%` |
-
-## 3. Attention-head pruning
-
-### 3.1 Method
-
-Describe how head importance was estimated, which heads were removed, and how the mask was transferred into the hardware. Include the selection rule, not only the final mask.
-
-### 3.2 Results
-
-| Configuration | Heads kept | Accuracy | Cycles / image | Speed-up | Accuracy Δ |
-|---|---:|---:|---:|---:|---:|
-| Baseline | 24 / 24 | 99.46% | `[—]` | 1.00× | 0.00 pp |
-| Pruned A | `[—]` | `[—]%` | `[—]` | `[—]×` | `[—] pp` |
-| Pruned B | `[—]` | `[—]%` | `[—]` | `[—]×` | `[—] pp` |
-| **Selected** | **[—]** | **[—]%** | **[—]** | **[—]×** | **[—] pp** |
-
-![Replace with an accuracy / latency plot.](figures/pruning-results.svg){#fig:pruning-results fig-align="center" width="90%"}
-
-*Figure 2. The pruning frontier. Prefer a scatter plot with cycles on the x-axis and accuracy on the y-axis.*
-
-::: {.callout-tip}
-### Interpretation
-
-The useful configuration is not necessarily the smallest model. Explain the knee in the curve and state the constraint that drove your choice: accuracy floor, cycle budget, or a balanced trade-off.
+::: {.hero-abstract}
+{{< meta abstract >}}
+:::
+:::
 :::
 
-## 4. INT8 quantization
+# Introduction {.unnumbered}
 
-### 4.1 Method
+Vision Transformers (ViTs) have redefined the state of the art across computer-vision benchmarks,
+surpassing convolutional networks at modelling global features [@dosovitskiy2021vit]. Their
+quadratic self-attention and large memory footprint, however, are severe bottlenecks for real-time
+edge deployment. This matters most for power- and area-constrained wearables such as mixed-reality
+headsets and smart glasses, where eye tracking and scene understanding must run at high frame rates
+within tight thermal and battery budgets.
 
-Document which tensors were quantized, how scales were calibrated, and whether zero-points or symmetric ranges were used. Note any layers that remained at higher precision and explain why.
+Prior work shows that Transformers carry substantial redundancy across attention heads
+[@michel2019sixteen] and can be compressed with low-bit post-training quantization
+[@liu2021ptqvit]. Algorithmic compression alone, however, rarely yields a proportional speed-up
+unless the hardware is built to exploit it. This project studies that gap on a concrete,
+cycle-accurate accelerator [@elec515project]. It runs a ViT with six encoder blocks, four heads per
+block and an embedding size of 64, which reaches 99.46 % accuracy on MNIST. A bit-exact Python
+"golden model" checks every simulated output. Throughout the report we track two numbers:
 
-### 4.2 Results
+- **Accuracy**, measured with `eval_fixed.py` on all 10,000 MNIST test images using the bit-exact
+  model of the hardware.
+- **Clock cycles**, measured by RTL simulation (`run_sim.sh`). **Latency** is
+  `latency_single_image`, the cycles from the moment an image enters the empty accelerator until
+  its result is ready. **Result interval** is `cycles_between_results`, the average spacing of
+  results when images arrive back to back; its inverse is the throughput.
 
-| Configuration | Linear format | Accuracy | Cycles / image | Speed-up | Model / memory note |
-|---|---|---:|---:|---:|---|
-| Floating / baseline | `[format]` | 99.46% | `[—]` | 1.00× | `[—]` |
-| INT8 only | INT8 | `[—]%` | `[—]` | `[—]×` | `[—]` |
-| Pruned + INT8 | INT8 | `[—]%` | `[—]` | `[—]×` | `[—]` |
+## Results at a glance {.unnumbered}
 
-::: {.callout-warning}
-### Quantization caveat
+@tbl-headline summarizes the main design points. Parts 2 and 3 compress the model on the provided
+hardware; Part 4 changes the hardware itself.
 
-Record the calibration set and scale-generation command. A result without those details is difficult to reproduce and may hide a mismatch between the Python export path and the RTL constants.
+| Design point | Part | Accuracy | Latency (cycles) | Result interval (cycles) | Speed-up (latency) |
+|:--|:--|--:|--:|--:|--:|
+| Provided 16-bit baseline | [Part 0](#sec-part0) | 99.46 % | 4,311 | 719 | 1.00× |
+| `prune4`, fine-tuned | [Part 2](#sec-part2) | 99.38 % | 3,699 | 719 | 1.17× |
+| INT8, per-channel scales | [Part 3](#sec-part3) | 99.45 % | 2,979 | 497 | 1.45× |
+| INT8 + `balanced6`, fine-tuned | [Part 3](#sec-part3) | 99.28 % | 2,283 | 381 | 1.89× |
+| **Final redesign** | [Part 4](#sec-part4) | **98.56 %** | **138** | **28** | **31.2×** |
+
+: Headline results. Every configuration passes the bit-exact RTL simulation (`RESULT: PASS`). {#tbl-headline tbl-colwidths="[31,11,12,14,16,16]"}
+
+## How this report is organized {.unnumbered}
+
+The report follows the parts of the project. Each part opens with a short panel that states its
+goal, our approach and the result. @tbl-roadmap points to where each item the project description
+asks for can be found.
+
+| Part | Weight | What the project asks for | Where to find it |
+|:--|:-:|:--|:--|
+| [0. Setup and baseline](#sec-part0) | 10 % | Screenshots of `eval_fixed.py` and `run_sim.sh` for the baseline | @fig-part0-eval, @fig-part0-sim |
+| [1. The hardware](#sec-part1) | 30 % | Block diagram with both compression hooks; cycles per block; why images overlap | @fig-arch, @eq-occupancy, @tbl-breakdown, [the answers](#part1-answers) |
+| [2. Head pruning](#sec-part2) | 30 % | Head importance; accuracy as heads are removed; several masks, including hand-written ones; accuracy against latency; latency against throughput | @fig-importance, @fig-pruning-curve, @tbl-pruning, @fig-acc-latency, @tbl-lat-vs-thr |
+| [3. INT8 quantization](#sec-part3) | 30 % | Float, 16-bit and INT8 accuracy (per-channel and per-tensor); cycles with and without pruning; why the gain is below 4× | @tbl-int8-acc, @tbl-int8-cycles, @tbl-int8-breakdown |
+| [4. As fast as possible](#sec-part4) | Bonus | Where the speed-up comes from; how it was built; why it is valid; resources used | @tbl-part4-steps, @fig-pool, [validity](#sec-validity), @tbl-resources |
+
+: Where each deliverable of the project description is answered. {#tbl-roadmap tbl-colwidths="[21,9,42,28]"}
+
+The contributions of each member are listed in [Contributions](#contributions), and Appendix A
+collects every measured configuration in one table.
+
+# Setup and baseline reproduction {#sec-part0}
+
+::: {.part-summary part="base"}
+Goal
+: Install the tools, run the provided design and record its accuracy and cycle counts.
+
+Approach
+: The four provided scripts, on Ubuntu under WSL2 with Verilator 5.
+
+Result
+: 99.46 % accuracy, a latency of 4,311 cycles and one result every 719 cycles, matching the
+  reference numbers. Every later comparison uses this baseline.
 :::
 
-## 5. Final comparison
+We set up the environment on Ubuntu under Windows Subsystem for Linux 2 (WSL2), using the course
+conda environment `vit-accel` (Python with `numpy`, `torch` and `torchvision`; Verilator 5; `make`
+and a C++ compiler). We kept the project inside the Linux home folder, as recommended, so that
+Verilator builds quickly. The baseline is the full model: 16-bit Q4.12 fixed-point arithmetic, all
+24 attention heads kept and one linear unit per linear layer. We ran:
 
-Use this section to make the decision legible. The winning design should be visually obvious in the table and defensible in the text.
-
-| Design point | Accuracy | Cycles / image | Speed-up | Decision |
-|---|---:|---:|---:|---|
-| Baseline | 99.46% | `[—]` | 1.00× | Reference |
-| Best pruning | `[—]%` | `[—]` | `[—]×` | `[keep / reject]` |
-| Best INT8 | `[—]%` | `[—]` | `[—]×` | `[keep / reject]` |
-| **Final design** | **[—]%** | **[—]** | **[—]×** | **Recommended** |
-
-::: {.final-verdict}
-<span class="verdict-kicker">FINAL VERDICT</span>
-<h3>[A short, evidence-led conclusion]</h3>
-<p>[Summarize what changed, what it saved, what it cost, and why the final design is the right engineering choice.]</p>
-:::
-
-## 6. Contributions & limitations
-
-### 6.1 Contributions
-
-| Member | Contribution |
-|---|---|
-| `[Name]` | `[Model analysis / pruning / experiments]` |
-| `[Name]` | `[Quantization / Python export / evaluation]` |
-| `[Name]` | `[RTL inspection / simulation / report]` |
-
-### 6.2 Limitations and next steps
-
-Discuss what the experiment does not measure: synthesis area, power, FPGA timing, off-chip memory traffic, or generalization beyond MNIST. Close with the next hardware or modeling change you would test.
-
-## Appendix
-
-### A. Experiment manifest
-
-| Run ID | Git commit | Command | Dataset split | Notes |
-|---|---|---|---|---|
-| `[baseline]` | `[hash]` | `[command]` | test | `[—]` |
-| `[pruned]` | `[hash]` | `[command]` | test | `[mask]` |
-| `[int8]` | `[hash]` | `[command]` | test | `[scales]` |
-
-### B. References
-
-Add papers, course notes, datasheets, and repository links here. Use Quarto citations if you maintain a `.bib` file:
-
-```yaml
-bibliography: references.bib
+```bash
+python python/export_float_weights.py          # checkpoint to weights_float/
+python python/export_rtl_data.py --samples 20  # weights, data, golden outputs
+python python/eval_fixed.py                    # accuracy, 10,000 test images
+./run_sim.sh                                   # RTL simulation (Verilator)
 ```
+
+@fig-part0-eval shows that the floating-point model and the bit-exact Q4.12 hardware model both
+reach **99.46 %** and agree on 100 % of the test images. @fig-part0-sim shows the RTL simulation:
+all 20 images match the golden model, with `golden_mismatch_count = 0`,
+`golden_logits_max_abs_diff = 0` and no duplicate results. All 20 images are classified correctly.
+The **latency is 4,311 cycles** and the **result interval is 719 cycles**, which reproduces the
+reference numbers in the project description. These two numbers are the baseline for every later
+comparison.
+
+![Output of `python python/eval_fixed.py`: floating-point and Q4.12 accuracy on all 10,000 MNIST test images.](figures/part0-eval-fixed.png){#fig-part0-eval width=95%}
+
+![Output of `./run_sim.sh` for the baseline (`keep_all`, 16-bit build): `RESULT: PASS`, `latency_single_image = 4311` cycles and `cycles_between_results = 719.0`.](figures/part0-run-sim.png){#fig-part0-sim width=95%}
+
+# Understanding the hardware {#sec-part1}
+
+::: {.part-summary part="base"}
+Goal
+: Explain how the accelerator is built, how many cycles one encoder block takes, and why a new
+  image can enter before the previous one has left.
+
+Approach
+: We read the RTL (`vit_top.sv`, `transformer_block_head_serial.sv`) and counted the cycles of
+  every step of the block's state machine.
+
+Result
+: One block takes $7 + 2L + h\,(L + 103)$ cycles, 719 for the baseline, and the latency is
+  $6\,(719 - 1) + 3 = 4{,}311$ cycles. The blocks form a seven-stage pipeline, so the slowest
+  block sets the result interval.
+:::
+
+## Top-level architecture
+
+The accelerator starts after patch embedding, CLS-token insertion and positional embedding. Its
+input is one image as a 50 × 64 matrix of signed Q4.12 tokens (51,200 bits), plus a 16-bit image ID.
+`vit_top.sv` chains **six encoder blocks** and a **final stage** into a seven-stage pipeline
+(@fig-arch, panel a). Adjacent stages exchange images through a valid/ready handshake
+(`out_valid` / `in_ready`). An image moves forward only when the sending stage has a result and
+the receiving stage is free, so a busy stage can stall the stage behind it (backpressure). Each
+stage holds one image, so up to seven images can be in flight.
+
+The weights are not streamed. Two memories load their contents from files when the simulation
+starts and act as ROMs. Each block receives its own slice of the constants over a parallel bus.
+
+- `vit_weight_memory.sv` holds the 16-bit Q4.12 parameters: linear weights and biases, LayerNorm
+  parameters and the classifier.
+- `vit_quant_memory.sv` holds the INT8 weights and the per-layer conversion factors `x_mult` and
+  `y_mult`. It is used only by the `LINEAR_INT8` build.
+
+The **head mask** (6 blocks × 4 bits) is an input of `vit_top.sv`; each block receives its own 4
+bits. The final stage (`final_stage.sv`) applies the encoder LayerNorm and the model LayerNorm, and
+then the classifier on the CLS token (64 → 64, a tanh lookup table, 64 → 10 and an arg-max).
+
+![Block diagram of the provided accelerator. (a) Top level (`vit_top.sv`): six encoder blocks and the final stage, the two parameter ROMs and the head mask. (b) One encoder block (`transformer_block_head_serial.sv`): every step in execution order, the registers between steps and the cycles each step takes. The dashed box is the per-head loop controlled by the head mask; shaded boxes are the linear units affected by `LINEAR_INT8`.](figures/vit-hardware-architecture.png){#fig-arch width=88%}
+
+## Inside one encoder block
+
+Each block is a pre-normalized Transformer encoder layer:
+$$
+A = X + \mathrm{Attention}\big(\mathrm{LN}_1(X)\big), \qquad
+Y = A + \mathrm{FC}_2\Big(\mathrm{GELU}\big(\mathrm{FC}_1(\mathrm{LN}_2(A))\big)\Big).
+$$ {#eq-encoder}
+
+A finite-state machine (FSM) runs the block one step at a time (@fig-arch, panel b). The outputs
+of the heads are concatenated directly into the context matrix; there is no separate output
+projection. For the current head $h$, the Q, K and V projections are computed together, each with
+16 output channels. The scores are $S_h = Q_h K_h^\top/\sqrt{16}$, and the scaling by 4 is a shift.
+The softmax takes three single-cycle steps: subtract the row maximum, look up the exponentials and
+sum them, then divide by the row sum. The context $P_h V_h$ is written into channels $16h$ to
+$16h+15$. @tbl-registers lists the registers that hold intermediate results between steps.
+
+| Register(s) | Shape | Purpose |
+|:--|:--|:--|
+| `x_r`, `norm1_r` | 50 × 64 | Block input and its LayerNorm |
+| `q_h_r`, `k_h_r`, `v_h_r` | 50 × 16 each | Projections of the current head |
+| `score_h_r`, `centered_h_r` | 50 × 50 each | Scores and max-subtracted scores |
+| `exp_h_r`, `prob_h_r` | 50 × 50 each | Exponentials and probabilities |
+| `sum_exp_h_r` | 50 | Softmax row denominators |
+| `ctx_r`, `att_out_r`, `norm2_r` | 50 × 64 each | Context, first residual, second LayerNorm |
+| `fc1_r`, `gelu_r` | 50 × 128 each | MLP expansion and activation |
+| `fc2_r`, `y_r` | 50 × 64 each | MLP output and block output |
+
+: Registers between the steps of one encoder block. {#tbl-registers tbl-colwidths="[34,20,46]"}
+
+A **linear unit** (`linear_row_unit.sv`) processes one token row per cycle and computes all the
+output channels it is responsible for at once. A Q, K or V unit has 16 × 64 multipliers; FC1 has
+128 × 64 and FC2 has 64 × 128. The two attention products have their own dedicated arrays of 800
+multipliers each, one query row of $QK^\top$ and one row of $PV$ per cycle. The element-wise
+steps (LayerNorm, softmax, GELU, residuals) operate on all 50 tokens in a single cycle.
+
+## The two compression hooks
+
+**Head mask (pruning).** The block samples its 4-bit `head_mask` into `mask_r` when it accepts an
+image, and clears `ctx_r` at the same time. The function `next_kept_head` selects the kept heads in
+increasing order, and `h_cur` names the head being processed. Steps H1–H6 run only for kept heads.
+A pruned head costs zero cycles, and its 16 context channels stay zero, which is exactly what
+removing the head from the model means. If every head of a block is pruned, the FSM goes directly
+from LN1 to the first residual. Pruning changes the schedule, not the matrix sizes.
+
+**`LINEAR_INT8` build (quantization).** This compile-time switch changes `LIN_UNITS` from 1 to 4
+and selects the INT8 branch of `linear_row_unit.sv` for Q, K, V, FC1 and FC2. Each copy still
+processes one token row per cycle, so four copies process four rows in parallel. A 50-row pass
+therefore takes $\lceil 50/4 \rceil = 13$ cycles, and in the last cycle only two rows are valid.
+The INT8 unit converts its Q4.12 input to 8-bit integers with `x_mult` and clips them to
+$[-127, 127]$. It accumulates the products with the INT8 weights in 32 bits, then uses `y_mult`,
+the Q4.12 bias and saturation to return to Q4.12. Everything else stays in 16-bit fixed point:
+$QK^\top$, $PV$, LayerNorm, softmax, GELU, the residuals and the classifier. An 8-bit multiplier
+counts as a quarter of a 16-bit one, so the four INT8 units take about the multiplier area of the
+one 16-bit unit they replace. The conversion multipliers are left out of this comparison, and it
+is not a synthesis result.
+
+## Cycles per encoder block {#sec-occupancy}
+
+@tbl-fsm follows the FSM of `transformer_block_head_serial.sv`. Let $h$ be the number of kept heads,
+$U$ the number of linear units per layer, and $L = \lceil 50/U \rceil$ the cycles of one linear
+layer ($L = 50$ in the 16-bit build, $13$ in the INT8 build).
+
+| State | Operation | Cycles | How often |
+|:--|:--|:-:|:--|
+| IDLE | Accept the input image and mask | 1 | Once |
+| LN1 | First LayerNorm | 1 | Once |
+| H1 | Q, K, V projections | $L$ | Per kept head |
+| H2 | Scores $QK^\top/\sqrt{16}$, one query row per cycle | 50 | Per kept head |
+| H3 | Subtract the row maximum | 1 | Per kept head |
+| H4 | Exponential lookup and row sum | 1 | Per kept head |
+| H5 | Divide by the row sum | 1 | Per kept head |
+| H6 | Context $PV$, one row per cycle | 50 | Per kept head |
+| RES1 | First residual | 1 | Once |
+| LN2 | Second LayerNorm | 1 | Once |
+| FC1 | MLP expansion 64 → 128 | $L$ | Once |
+| GELU | GELU lookup | 1 | Once |
+| FC2 | MLP contraction 128 → 64 | $L$ | Once |
+| RES2 | Second residual | 1 | Once |
+| DONE | Output handshake | 1 (more under backpressure) | Once |
+
+: FSM steps of one encoder block. {#tbl-fsm tbl-colwidths="[10,50,22,18]"}
+
+Adding up the steps gives the block's **occupancy**, the number of cycles it spends on one image:
+$$
+\text{occupancy} = \underbrace{7}_{\text{single-cycle steps}} + \underbrace{2L}_{\text{FC1, FC2}} + h\,(\underbrace{L}_{\text{QKV}} + \underbrace{50}_{QK^\top} + \underbrace{3}_{\text{softmax}} + \underbrace{50}_{PV}) = 7 + 2L + h\,(L + 103).
+$$ {#eq-occupancy}
+
+For the baseline ($U = 1$, $L = 50$, $h = 4$) this gives $7 + 100 + 4 \cdot 153 = 719$ cycles.
+@tbl-breakdown splits the total. Three steps, the Q/K/V projections, $QK^\top$ and $PV$, take
+83 % of the time. All the steps that work on every token at once cost only 19 cycles together.
+
+| Term | Steps | Cycles (16-bit, 4 heads) | Share |
+|:--|:--|--:|--:|
+| $7$ | IDLE, LN1, RES1, LN2, GELU, RES2, DONE | 7 | 1.0 % |
+| $2L$ | FC1 and FC2 | 100 | 13.9 % |
+| $hL$ | Q, K, V projections | 200 | 27.8 % |
+| $50h$ | Scores $QK^\top$ | 200 | 27.8 % |
+| $3h$ | Softmax (max, exp, divide) | 12 | 1.7 % |
+| $50h$ | Context $PV$ | 200 | 27.8 % |
+| | **Occupancy** | **719** | 100 % |
+
+: Where the 719 cycles of one baseline encoder block go. {#tbl-breakdown tbl-colwidths="[8,56,24,12]"}
+
+## Latency of one image: 4,311 cycles
+
+Following the header of `vit_top.sv`, the latency of an image that enters an empty accelerator is
+$$
+\text{latency} = \sum_{i=1}^{6} \big(\text{occupancy}_i - 1\big) + 3 = 6\,(719 - 1) + 3 = 4{,}311 \text{ cycles}.
+$$ {#eq-latency}
+
+- **Why $-1$:** handing an image from one block to the next costs no extra cycle. In the cycle in
+  which block $k$ is in DONE offering its result (`out_valid`), block $k+1$ is in IDLE and ready
+  (`in_ready`), so it accepts the image in that same cycle. That cycle is both the last cycle of
+  block $k$ and the first of block $k+1$, so it is counted only once per block. Equivalently, a
+  block that accepts an image at clock edge 0 presents its result at edge 718, where the next block
+  takes it.
+- **Why $+3$:** the final stage needs three more cycles: the encoder LayerNorm (S_ENC), the model
+  LayerNorm (S_MOD) and the classifier (S_CLS).
+
+The formula gives exactly the simulated `latency_single_image = 4311`.
+
+## Pipelining and throughput
+
+A new image can enter before the previous one has left because every stage has its own registers
+and compute units, and returns to IDLE as soon as it hands its image on. Block 1 can therefore start
+image 2 while block 2 is still working on image 1 (@fig-pipeline). The accelerator is a
+**pipeline** with up to seven images inside it at once, one per encoder block plus one in the final
+stage.
+
+![Conceptual pipeline schedule for three images (I1–I3). Each slot is one block occupancy; the short final stage is omitted.](figures/pipeline-schedule.png){#fig-pipeline width=55%}
+
+With a continuous input stream and a ready output, a result leaves the accelerator each time the
+**slowest** stage finishes. All six blocks keep four heads and take 719 cycles, and the final stage
+is much faster, so the result interval is $\max_i \text{occupancy}_i = 719$ cycles. At a clock
+frequency $f$ the throughput is $f/719$ images per second; we do not assume a clock frequency,
+because no synthesis was performed. Latency and throughput therefore depend on different things:
+
+- **Latency** adds up all the blocks, so it depends on the **total** work, here the total number
+  of kept heads.
+- **Throughput** is set by the slowest block, so it depends on the block with the **most** work.
+
+@tbl-baseline-check shows that the analysis matches the Part 0 simulation exactly.
+
+| Metric | Analytical | Simulated (Part 0) |
+|:--|--:|--:|
+| Latency | 4,311 cycles | 4,311 cycles |
+| Result interval | 719 cycles | 719 cycles |
+| Golden mismatches / max. logit difference | — | 0 / 0 |
+| Correct classifications | — | 20 / 20 |
+
+: Analytical cycle model against the measured baseline. {#tbl-baseline-check tbl-colwidths="[50,25,25]"}
+
+[]{#part1-answers}
+
+::: {.answer-box title="Answers to the Part 1 questions"}
+**How many cycles does one encoder block spend on one image, and which steps contribute?**\
+719 cycles, from @eq-occupancy with $L = 50$ and $h = 4$. The terms are: 7 single-cycle steps, 100
+cycles for FC1 and FC2, and $4 \times 153$ cycles for the four heads. Each head costs 50 cycles for
+Q/K/V, 50 for $QK^\top$, 3 for the softmax and 50 for $PV$. The latency is
+$6\,(719-1)+3 = 4{,}311$ cycles. The $-1$ is the shared handoff cycle between consecutive blocks,
+and the $+3$ is the three steps of the final stage.
+
+**Why can a new image enter before the previous one has left, and what limits the rate of results?**\
+Each block has independent registers and compute units and is freed as soon as it hands its image
+on, so the blocks form a pipeline that holds up to seven images. The valid/ready handshake allows
+a transfer only when the receiving stage is free. The result interval is therefore set by the
+slowest stage, which takes 719 cycles in the baseline.
+:::
+
+# Attention-head pruning {#sec-part2}
+
+::: {.part-summary part="prune"}
+Goal
+: Rank the 24 heads by importance, prune them, and measure the effect on accuracy, latency and
+  throughput.
+
+Approach
+: Gradient-based head importance [@michel2019sixteen], greedy masks from `prune2` to `prune12`,
+  three hand-written masks, and three epochs of fine-tuning for selected masks.
+
+Result
+: Each pruned head saves 153 cycles of latency, wherever it is. The result interval improves only
+  when the busiest block loses a head, so only balanced masks raise throughput. Fine-tuned
+  `balanced6` is 1.27× faster in both metrics at 99.28 %.
+:::
+
+## Method
+
+We completed the three TODOs in `python/head_pruning.py`, following Michel et al. [@michel2019sixteen]:
+
+1. **Gradient accumulation.** Each head gets a gate $\xi$ that multiplies its output. A head's raw
+   importance is $|\partial \mathcal{L}/\partial \xi|$, the magnitude of the gradient of the loss
+   with respect to its gate. It is measured on training images with every gate at 1, and averaged
+   over all batches (`raw_importance`).
+2. **Normalization.** The four scores of each block are normalized to unit L2 norm
+   (`normalized_importance`), so that heads in different blocks can be compared.
+3. **Ranking.** Heads are sorted by normalized importance in ascending order, and the least
+   important heads are pruned first.
+
+The ranking is computed once, with a fixed random seed, so `--prune N` for $N = 1 \dots 24$
+produces nested masks. For each mask we exported the golden outputs, measured accuracy with
+`eval_fixed.py` and simulated the RTL. All simulations passed, bit-exact on the 20 exported
+images. Selected masks were fine-tuned for three epochs with `finetune.py`, starting from the
+original checkpoint each time.
+
+## Head importance and accuracy
+
+@fig-importance shows the normalized importance of the 24 heads. The first four heads removed are
+Block 5 Head 1 (0.3047), Block 3 Head 2 (0.3169), Block 2 Head 3 (0.3188) and Block 2 Head 1
+(0.3312). The ranking ignores which block a head belongs to, so blocks 2 and 5 lose heads early,
+while blocks 1 and 4 keep all of theirs for a long time.
+
+![Normalized importance of the 24 heads (rows: Blocks 1–6; columns: Heads 0–3). Heads with smaller scores are pruned earlier.](figures/head-importance-heatmap.png){#fig-importance width=90%}
+
+@fig-pruning-curve shows the PyTorch test accuracy as heads are removed in this order. Removing a
+few low-scoring heads costs little: accuracy goes from 99.46 % to 98.99 % after four removals. Then
+it falls quickly, to 92.53 % after eight, 75.19 % after twelve and 9.58 % (chance level) with every
+head removed.
+
+![PyTorch test accuracy as 0 to 24 heads are removed using the fixed ranking (10,000 test images, before fine-tuning).](figures/pruning-accuracy-curve.png){#fig-pruning-curve width=90%}
+
+## Hand-written masks
+
+The greedy ranking does not consider which block limits the result interval. We therefore wrote
+masks by hand that control *where* heads are removed (@tbl-custom-masks).
+
+- `balanced6` removes the lowest-scoring head of every block, so every block keeps three heads.
+- `concentrated6` removes all four heads of Block 2 and Heads 1 and 2 of Block 5, also six heads in
+  total.
+- `balanced12` removes the two lowest-scoring heads of every block. It is the starting point of
+  Part 4.
+
+| Block | `balanced6` | `concentrated6` | `balanced12` |
+|:-:|:-:|:-:|:-:|
+| 1 | 0 1 1 1 | 1 1 1 1 | 0 1 0 1 |
+| 2 | 1 1 1 0 | 0 0 0 0 | 1 0 1 0 |
+| 3 | 1 1 0 1 | 1 1 1 1 | 0 1 0 1 |
+| 4 | 1 0 1 1 | 1 1 1 1 | 1 0 0 1 |
+| 5 | 1 0 1 1 | 1 0 0 1 | 1 0 0 1 |
+| 6 | 1 1 0 1 | 1 1 1 1 | 0 1 0 1 |
+
+: Hand-written head masks. Each row lists Heads 0–3 of one block; 1 keeps a head and 0 prunes it. {#tbl-custom-masks}
+
+## Accuracy, latency and result interval
+
+@tbl-pruning reports the Q4.12 hardware accuracy on all 10,000 test images and the measured cycle
+counts. The accuracies can differ slightly from @fig-pruning-curve because of the fixed-point
+arithmetic.
+
+| Mask | Heads kept per block (B1–B6) | Acc. before FT | Acc. after FT | Latency | Result interval |
+|:--|:-:|--:|--:|--:|--:|
+| `keep_all` | 4 4 4 4 4 4 | 99.46 % | — | 4,311 | 719 |
+| `prune2` | 4 4 3 4 3 4 | 99.19 % | — | 4,005 | 719 |
+| `prune4` | 4 2 3 4 3 4 | 99.00 % | 99.38 % | 3,699 | 719 |
+| `prune6` | 4 2 3 4 2 3 | 98.01 % | — | 3,393 | 719 |
+| `prune8` | 3 2 3 4 2 2 | 92.49 % | 99.24 % | 3,087 | 719 |
+| `prune12` | 3 1 2 3 2 1 | 75.06 % | — | 2,475 | 566 |
+| `balanced6` | 3 3 3 3 3 3 | 93.91 % | 99.28 % | 3,393 | 566 |
+| `concentrated6` | 4 0 4 4 2 4 | 80.22 % | — | 3,393 | 719 |
+| `balanced12` | 2 2 2 2 2 2 | 72.45 % | 98.86 % | 2,475 | 413 |
+
+: Head pruning on the 16-bit build. FT = fine-tuning (3 epochs); a dash means the mask was not fine-tuned. Fine-tuning changes the weights but not the schedule, so the cycle counts are the same before and after. {#tbl-pruning tbl-colwidths="[19,22,15,14,14,16]"}
+
+Fine-tuning recovers most of the loss. The Q4.12 accuracy of `prune4`, `prune8` and `balanced6`
+improves by 0.38, 6.75 and 5.37 percentage points (pp), to 99.38 %, 99.24 % and 99.28 %, against the
+99.46 % baseline. The recovered models keep all the cycle savings of their masks (@fig-acc-latency).
+Even `balanced12`, which removes half the heads and drops to 72.45 % without fine-tuning, recovers
+to 98.86 %.
+
+![Q4.12 accuracy against measured latency. Blue circles: before fine-tuning; orange diamonds: after fine-tuning. The right panel enlarges the region near the baseline accuracy.](figures/pruning-accuracy-vs-latency.png){#fig-acc-latency width=100%}
+
+Placement matters for accuracy too. The three masks that remove six heads have very different
+accuracies before fine-tuning: 98.01 % for the greedy `prune6`, 93.91 % for `balanced6` and
+80.22 % for `concentrated6`. Removing a whole block's attention (Block 2 in `concentrated6`) is the
+most damaging.
+
+## How the cycle counts change with pruning
+
+In the 16-bit build each kept head costs $L + 103 = 153$ cycles of its block's occupancy, and the
+rest of a block costs $7 + 2L = 107$ cycles (@eq-occupancy). Latency adds the occupancies of all
+blocks, and the result interval is the occupancy of the slowest block. For $P$ pruned heads in
+total and $H_b$ heads kept in block $b$:
+$$
+\text{latency} = 4{,}311 - 153\,P, \qquad
+\text{result interval} = \max_b \big(107 + 153\,H_b\big).
+$$ {#eq-pruning}
+
+Both formulas reproduce every cycle count in @tbl-pruning. The two metrics, however, respond to
+pruning very differently (@tbl-lat-vs-thr).
+
+| Mask | Heads pruned | Max. heads in a block | Latency reduction | Result-interval reduction |
+|:--|:-:|:-:|--:|--:|
+| `prune4` | 4 | 4 | 14.2 % | 0 % |
+| `prune6`, `concentrated6` | 6 | 4 | 21.3 % | 0 % |
+| `balanced6` | 6 | 3 | 21.3 % | 21.3 % |
+| `prune8` | 8 | 4 | 28.4 % | 0 % |
+| `prune12` | 12 | 3 | 42.6 % | 21.3 % |
+| `balanced12` | 12 | 2 | 42.6 % | 42.6 % |
+
+: Latency improves with every pruned head; the result interval improves only when the busiest block loses a head. {#tbl-lat-vs-thr tbl-colwidths="[32,11,15,20,22]"}
+
+- **Latency falls by 153 cycles per pruned head, wherever the head is.** All three six-head masks
+  have the same latency, 3,393 cycles, a 918-cycle (21.3 %) reduction.
+- **The result interval falls only when every block loses a head.** `prune6` and `concentrated6`
+  keep four heads in at least one block, so their interval stays at 719 cycles. The greedy order
+  leaves Block 4 intact until the ninth removal, so `prune8` cuts latency by 28.4 % without changing
+  throughput. From `prune9` on, every block keeps three heads or fewer (566 cycles, as for
+  `prune12`).
+- **Balanced masks turn pruning into throughput.** `balanced6` shortens every block to 566 cycles,
+  which is 21.3 % fewer cycles per result, or 27.0 % more results per cycle
+  ($719/566 - 1$) at the same clock. It costs more accuracy than `prune6` before fine-tuning, but
+  fine-tuning brings it back to 99.28 % while keeping the shorter interval.
+
+In short, the improvement in latency follows the *number* of pruned heads, while the improvement in
+`cycles_between_results` follows their *placement*. A pipeline is only as fast as its slowest stage.
+
+# INT8 quantization of the linear layers {#sec-part3}
+
+::: {.part-summary part="int8"}
+Goal
+: Quantize the 30 linear layers to INT8 and measure accuracy and cycles, with and without pruning.
+
+Approach
+: Post-training quantization with per-channel and per-tensor weight scales and activation scales
+  calibrated on training images, run on the provided `LINEAR_INT8` build with four linear units.
+
+Result
+: INT8 costs no measurable accuracy (99.45 %) and gives 1.45×, far below 4×, because only
+  41.7 % of the cycles are spent in the linear layers. Combined with `balanced6`, the provided
+  hardware reaches 1.89×.
+:::
+
+## Method
+
+We applied post-training quantization (PTQ) [@liu2021ptqvit] to the **30 basic linear layers**: the
+Q, K and V projections and the two MLP layers (FC1: 64 → 128, FC2: 128 → 64) of each of the six
+encoder blocks. There is no retraining. LayerNorm, softmax, GELU, $QK^\top$, $PV$ and the classifier
+stay in 16-bit fixed point. We use symmetric linear quantization with zero point 0 and 8-bit
+integers in $[-127, 127]$:
+$$
+q = \mathrm{clip}\!\left(\mathrm{round}\!\left(\frac{r}{s}\right), -127, 127\right), \qquad r \approx s\,q .
+$$ {#eq-quant}
+
+We completed the three TODOs in `python/quantize_ptq.py`. Each layer needs two kinds of scale:
+
+- **Weight scale.** Per output channel, one scale per row of $W$:
+  $s_w = \max|W_{\text{row}}|/127$, so that the largest weight of each row maps to $\pm 127$. We
+  also tested **per-tensor** scales, with one scale for the whole matrix.
+- **Activation scale.** One per layer: $s_x = \max|x|/127$, where $\max|x|$ is the largest input
+  magnitude the layer sees while the model runs on a few batches of **training** images
+  (calibration). We never calibrate on test images.
+
+`export_rtl_data.py --int8` turns the scales into the integers the hardware uses. For one linear
+layer, the INT8 hardware computes
+$$
+x_q = \mathrm{clip}\!\left(\mathrm{round}(x/s_x), -127, 127\right), \quad
+\mathrm{acc}_j = \sum_d x_q[d]\, w_8[j][d], \quad
+y_j = \mathrm{acc}_j\, s_x\, s_w[j] + b_j ,
+$$ {#eq-int8-layer}
+
+with 8 × 8-bit products, a 32-bit accumulator and a result converted back to Q4.12.
+
+## Accuracy
+
+@tbl-int8-acc compares the four models on the full test set. All simulations passed with
+`golden_mismatch_count = 0`.
+
+| Model | Weight scales | Test accuracy | Change vs float | Same prediction as float |
+|:--|:--|--:|--:|--:|
+| Float (PyTorch) | — | 99.46 % | — | — |
+| 16-bit Q4.12 hardware | — | 99.46 % | 0.00 pp | 100.00 % |
+| INT8 hardware | per channel | 99.45 % | −0.01 pp (1 image) | 99.95 % |
+| INT8 hardware | per tensor | 99.48 % | +0.02 pp (2 images) | 99.95 % |
+
+: Accuracy of the float, 16-bit and INT8 models (no pruning). {#tbl-int8-acc tbl-colwidths="[26,16,16,22,20]"}
+
+INT8 costs essentially nothing. Per-tensor scales even came out three images ahead of per-channel
+scales, against the usual expectation, but a difference of a handful of borderline images is not a
+real effect. To see why the two schemes are so close, we measured the weight quantization error
+directly on the exported weights, using the signal-to-quantization-noise ratio of each layer:
+$$
+\mathrm{SQNR} = 10 \log_{10} \frac{\sum W^2}{\sum (W - \hat{W})^2}\ \text{dB}.
+$$ {#eq-sqnr}
+
+| Layer type | Spread of row maxima | SQNR, per channel | SQNR, per tensor | Per-channel gain |
+|:--|:-:|--:|--:|--:|
+| Q projection | 1.74 to 2.25 | 45.8 dB | 42.6 dB | 3.2 dB |
+| K projection | 1.77 to 2.05 | 45.5 dB | 42.2 dB | 3.3 dB |
+| V projection | 1.76 to 1.99 | 46.2 dB | 43.2 dB | 3.0 dB |
+| FC1 | 2.09 to 2.50 | 45.6 dB | 41.8 dB | 3.9 dB |
+| FC2 | 1.71 to 2.32 | 44.7 dB | 41.6 dB | 3.1 dB |
+
+: Weight quantization error of the two scale schemes, averaged over the six blocks. {#tbl-sqnr tbl-colwidths="[20,20,20,20,20]"}
+
+Per-channel scales do reduce the weight error, by 3.3 dB on average, or about half a bit. The gain is
+small because the rows of each matrix have similar ranges: the largest row maximum is at most 2.5
+times the smallest. The activation scales are identical in both configurations, so the weight scale
+is the only difference between them. At about 45 dB, the remaining error is too small to change
+more than a few close decisions. On this model the choice of weight-scale granularity does not
+measurably affect accuracy; it would matter for layers whose row ranges differ by much more than
+2.5×.
+
+## Combining INT8 with pruning
+
+We ran the INT8 build with the masks of [Part 2](#sec-part2) (@tbl-int8-masks). The activation scales were
+calibrated once with every head kept, so one set of scales serves every mask.
+
+| Mask | Float | 16-bit Q4.12 | INT8 | INT8 vs 16-bit | INT8 same as float |
+|:--|--:|--:|--:|--:|--:|
+| `keep_all` | 99.46 % | 99.46 % | 99.45 % | −0.01 pp | 99.95 % |
+| `prune4` | 98.99 % | 99.00 % | 99.03 % | +0.03 pp | 99.91 % |
+| `prune6` | 97.99 % | 98.01 % | 98.03 % | +0.02 pp | 99.84 % |
+| `balanced6` | 93.97 % | 93.91 % | 93.92 % | +0.01 pp | 99.51 % |
+
+: Test accuracy with and without pruning (original checkpoint, no fine-tuning; INT8 with per-channel weight scales). {#tbl-int8-masks tbl-colwidths="[17,14,16,13,18,22]"}
+
+| Mask | Build | Latency | Speed-up vs baseline | Result interval | Speed-up vs baseline | INT8 over 16-bit (latency / interval) |
+|:--|:--|--:|--:|--:|--:|:-:|
+| `keep_all` | 16-bit | 4,311 | 1.00× | 719 | 1.00× | |
+| `keep_all` | INT8 | 2,979 | 1.45× | 497 | 1.45× | 1.45× / 1.45× |
+| `prune4` | 16-bit | 3,699 | 1.17× | 719 | 1.00× | |
+| `prune4` | INT8 | 2,515 | 1.71× | 497 | 1.45× | 1.47× / 1.45× |
+| `prune6` | 16-bit | 3,393 | 1.27× | 719 | 1.00× | |
+| `prune6` | INT8 | 2,283 | 1.89× | 497 | 1.45× | 1.49× / 1.45× |
+| `balanced6` | 16-bit | 3,393 | 1.27× | 566 | 1.27× | |
+| `balanced6` | INT8 | 2,283 | **1.89×** | 381 | **1.89×** | 1.49× / 1.49× |
+
+: Cycle counts of the 16-bit and INT8 builds, with and without pruning. The baseline is the unpruned 16-bit build. {#tbl-int8-cycles tbl-colwidths="[13,10,12,14,12,14,25]"}
+
+Four observations follow from @tbl-int8-masks and @tbl-int8-cycles.
+
+1. **Quantization and pruning are independent in accuracy.** For every mask, INT8 is within
+   ±0.03 pp (three images) of the 16-bit hardware, and pruning alone sets the accuracy:
+   `balanced6` loses 5.5 pp with or without INT8. Although the activation scales were calibrated
+   with every head kept, the pruned models lose no more to INT8 than `keep_all` does, so
+   recalibrating per mask is unnecessary. Agreement with float decreases as more heads are pruned
+   (from 99.95 % to 99.51 %), but the extra changed predictions cancel out in the accuracy.
+2. **The two techniques compound in cycles.** INT8 alone gives 1.45× in latency and removing six
+   heads alone gives 1.27×; together they give 1.89×.
+3. **Latency depends on how many heads are kept; throughput depends on where.** `prune6` and
+   `balanced6` both keep 18 heads, so they have the same latency in each build (3,393 and 2,283
+   cycles). `prune6` leaves Blocks 1 and 4 with four heads, so its result interval stays at the
+   four-head value (719 in 16-bit, 497 in INT8), as with no pruning; `prune4` behaves the same way.
+   Only `balanced6` shortens every block, reaching 566 and 381 cycles.
+4. **The greedy and balanced masks trade accuracy against throughput.** With the same six heads
+   removed and no fine-tuning, `prune6` keeps 98.03 % INT8 accuracy against 93.92 % for
+   `balanced6`, but `balanced6` delivers 1.30× more results per cycle in the INT8 build
+   ($497/381$). After fine-tuning, `balanced6` reaches 99.28 % in INT8, so with fine-tuning the
+   balanced mask wins on both counts.
+
+## Why the INT8 speed-up is much smaller than 4×
+
+With $U = 4$ the linear layers take $L = 13$ cycles instead of 50, and @eq-occupancy gives
+$7 + 26 + 4 \cdot 116 = 497$ cycles per block. With @eq-latency this reproduces every INT8 cycle
+count in @tbl-int8-cycles exactly. For example, `prune4` in the INT8 build gives
+$496 + 264 + 380 + 496 + 380 + 496 + 3 = 2{,}515$ cycles. @tbl-int8-breakdown shows where the
+cycles go.
+
+| Step (one block, 4 heads) | 16-bit ($U = 1$) | INT8 ($U = 4$) | Uses the linear units? |
+|:--|--:|--:|:-:|
+| Q, K, V projections ($hL$) | 200 | 52 | yes |
+| FC1 + FC2 ($2L$) | 100 | 26 | yes |
+| Scores $QK^\top$ ($50h$) | 200 | 200 | no |
+| Context $PV$ ($50h$) | 200 | 200 | no |
+| Softmax ($3h$) | 12 | 12 | no |
+| LayerNorms, GELU, residuals, handshake | 7 | 7 | no |
+| **Occupancy** | **719** | **497** | |
+| Share spent in linear layers | 41.7 % | 15.7 % | |
+
+: Cycle breakdown of one unpruned encoder block. {#tbl-int8-breakdown tbl-colwidths="[46,16,16,22]"}
+
+The INT8 speed-up is $719/497 = 1.45\times$, for three reasons:
+
+- **Only the linear layers get faster (Amdahl's law [@amdahl1967]).** Only 300 of the 719 cycles
+  (41.7 %) are spent in the Q/K/V projections and FC1/FC2, the steps that use the replicated
+  units. The other 419 cycles (58.3 %) do not change. $QK^\top$ and $PV$ multiply activations by
+  activations, so they are not quantized and still run one row per cycle on a single array. The
+  softmax, LayerNorm, GELU and residual steps take fixed single cycles. Even if the linear layers
+  took zero cycles, a block could not go below 419 cycles, a limit of $719/419 = 1.72\times$.
+- **Fifty tokens do not divide evenly by four units.** A linear layer takes
+  $\lceil 50/4 \rceil = 13$ cycles instead of 12.5, and in its last cycle two of the four units are
+  idle. The linear part therefore speeds up by $50/13 = 3.85\times$ rather than 4×. This costs only
+  3 cycles per block (497 instead of 494).
+- **Latency and throughput improve by the same factor without pruning.** With every head kept, all
+  six blocks have the same occupancy, so the slowest block and the sum over blocks shrink together.
+
+The same breakdown explains why INT8 gains slightly more when heads are pruned. Each kept head costs
+$L + 103$ cycles, of which only $L$ is linear (50 of 153 cycles in the 16-bit build), so pruning a
+head mostly removes cycles that INT8 cannot accelerate. A three-head block spends 44.2 % of its
+time in the linear layers (up from 41.7 %), and INT8 speeds it up by $566/381 = 1.49\times$ instead
+of 1.45×. Conversely, after quantization the head-dependent attention work dominates even more:
+116 of 497 cycles per head, against 153 of 719 in the 16-bit build. After quantization, $QK^\top$,
+$PV$ and the number of kept heads per block are the main limits on speed, and they are the
+starting point of Part 4.
+
+# Making it as fast as possible (bonus) {#sec-part4}
+
+::: {.part-summary part="redesign"}
+Goal
+: The lowest latency at an accuracy of at least 98.5 %, with comparable compute resources and an
+  exact golden model.
+
+Approach
+: Seven steps, each removing the bottleneck left by the previous one. The largest is a single pool
+  of multipliers that every state of an encoder block shares.
+
+Result
+: 138 cycles per image (31.2×) and one result every 28 cycles (25.7×) at 98.56 %, with 18.9 %
+  fewer multipliers than the provided design.
+:::
+
+The goal of Part 4 is the lowest `latency_single_image` with an accuracy of **at least 98.5 %** on
+the 10,000 test images, under two rules:
+
+1. Compute resources must be comparable to the provided design (an 8-bit multiplier counts as a
+   quarter of a 16-bit one).
+2. The golden model must stay exact: the simulation must still pass.
+
+We reached **138 cycles at 98.56 %**, 31.2× faster than the baseline. We built the result in seven
+steps, each attacking the bottleneck left by the previous one (@tbl-part4-steps). Every cycle count
+comes from an RTL simulation that matches the Python model bit for bit, and every accuracy comes
+from the bit-exact hardware model on all 10,000 test images. Unless noted, every block keeps two
+heads (`balanced12`).
+
+| Step | Change | Latency | Result interval | Speed-up vs baseline | Accuracy |
+|:-:|:--|--:|--:|--:|--:|
+| 0 | Provided 16-bit design, `keep_all` | 4,311 | 719 | 1.00× | 99.46 % |
+| 1 | Balanced pruning (`balanced12`, fine-tuned) | 2,475 | 413 | 1.74× | 98.86 % |
+| 2 | + INT8 linear layers (`LINEAR_INT8` build) | 1,587 | 265 | 2.72× | 98.84 % |
+| 3 | + Shared multiplier pool | 207 | 35 | 20.8× | 98.84 % |
+| 4 | + INT8 attention products | 183 | 31 | 23.6× | 98.82 % |
+| 5 | + Power-of-two conversions (shifts) | 183 | 31 | 23.6× | 98.79 % |
+| 6 | + Overlapping consecutive heads | 165 | 28 | 26.1× | 98.79 % |
+| 7 | + Five encoder blocks (fine-tuned) | **138** | **28** | **31.2×** | **98.56 %** |
+
+: Part 4, step by step. Every row passes the bit-exact simulation (`RESULT: PASS`). {#tbl-part4-steps tbl-colwidths="[7,47,11,11,12,12]"}
+
+## Steps 1–2: the starting point from Parts 2 and 3
+
+We start from the `balanced12` mask (@tbl-custom-masks) with fine-tuning and the INT8 build.
+Balanced pruning keeps two heads in every block, which cuts both latency and result interval by
+1.74× ($4{,}311 \to 2{,}475$ and $719 \to 413$). INT8 then adds 1.56×, reaching 1,587 cycles at
+98.84 %. At this point each block takes $33 + 116 \cdot 2 = 265$ cycles, and 200 of them are spent
+in $QK^\top$ and $PV$.
+
+The greedy mask `prune13`, fine-tuned and in INT8, is slightly faster on the provided hardware
+(1,471 cycles at 98.64 %). We chose `balanced12` for two reasons. First, it leaves more accuracy
+headroom (0.34 pp above the floor instead of 0.14 pp) for the later steps, which each cost a few
+images. Second, its blocks are evenly loaded, so every later change shortens the slowest block
+and the latency together.
+
+## Step 3: a shared multiplier pool (7.67×)
+
+**Problem.** In the provided design every matrix product has its own multiplier array, sized for
+one token row, and each array works only during its own FSM state. In the `balanced12` INT8 block,
+each array is busy only 5 % to 38 % of the time. In the unpruned INT8 block, a cycle-weighted average
+of only 6.9 % of the block's multipliers do useful work while a matrix product runs
+(@fig-utilization). The products are slow because
+each array is small, not because the block has few multipliers.
+
+![Effect of the shared pool. Left: share of the block's multipliers busy in each FSM state, before (dedicated arrays) and after (shared pool), INT8 build. Right: end-to-end latency of three configurations before and after the change, and the cycles of each FSM state.](figures/encoder-block-pool-before-after.png){#fig-utilization width=100%}
+
+**Change.** All the multipliers of a block become **one shared pool** that every state uses in
+turn (@fig-pool-before-after, @fig-pool). The pool has **20,480 composable bricks**, each made of
+four signed 9 × 9 multipliers: 81,920 small multipliers, equivalent to 20,480 16-bit multipliers.
+This is 576 (2.7 %) fewer than the 21,056 of the original block. The datapath has three
+combinational stages, all in `rtl/transformer_block_head_serial.sv`:
+
+1. **State-controlled operand multiplexer.** It routes the operands of the active state (H1, H2,
+   H6, FC1 or FC2) into the pool. In INT8 linear mode a brick computes four independent signed
+   8 × 8 products. In 16-bit mode its four partial products are combined as
+   $(HH \ll 16) + ((HL + LH) \ll 8) + LL$ into one exact signed 16 × 16 product. The 9-bit
+   operands hold the unsigned low bytes, and 25 of the 9 × 9 multipliers combine into the exact
+   40 × 40 Q8.24 product of the 16-bit $QK^\top$.
+2. **The shared array** computes `mul_p[m] = mul_a[m] * mul_b[m]` over the whole pool.
+3. **Balanced adder trees** (`tree_sum_16/50/64/128`) reduce the products. They are followed by the
+   original bias, INT8 rescaling, shifts and saturation, so the **arithmetic is unchanged**: the
+   golden model and the accuracy stay exactly the same.
+
+Because the whole pool now serves the active state, the FSM steps many token rows per cycle
+instead of one or four. In the INT8 build it handles 25 rows per cycle in H1, H2 and H6 (2 cycles
+instead of 13, 50 and 50) and 10 rows per cycle in FC1 and FC2 (5 cycles instead of 13). In the
+16-bit build it handles 6 rows per cycle in H1 (9 cycles), 4 in H2 (13), 25 in H6 (2) and 2 in FC1
+and FC2 (25 each). The block occupancy becomes
+$$
+\text{occupancy}_{\text{16-bit}} = 57 + 27\,h, \qquad \text{occupancy}_{\text{INT8}} = 17 + 9\,h .
+$$ {#eq-pool}
+
+![Before and after: (a) dedicated per-state multiplier arrays, of which 61–96 % sit idle in every cycle; (b) the time-multiplexed shared pool, 94–100 % busy, with the cycles of each state in the 16-bit and INT8 builds.](figures/encoder-block-before-after.png){#fig-pool-before-after width=95%}
+
+![The shared composable multiplier pool. (a) Operand multiplexer, pool and adder trees inside one encoder block. (b) The encoder datapath with every matrix product mapped onto the pool.](figures/vit-multiplier-pool.png){#fig-pool width=85%}
+
+**Gain.** Every state now gets the whole pool, and utilization rises to 94–100 % in every
+multiplier state (97.4 % cycle-weighted). In the `balanced12` INT8 design, $QK^\top$ and $PV$ take
+2 cycles instead of 50 and FC1 and FC2 take 5 instead of 13. A block goes from 265 to 35 cycles,
+and the latency from 1,587 to 207. The pool speeds up every configuration (@tbl-pool-masks),
+because it does not depend on the mask or on the accuracy.
+
+| Build | Mask | Latency before | Latency after | Speed-up | Result interval after |
+|:--|:--|--:|--:|--:|--:|
+| 16-bit | `keep_all` | 4,311 | 987 | 4.4× | 165 |
+| INT8 | `keep_all` | 2,979 | 315 | 9.5× | 53 |
+| INT8 | `prune13` (fine-tuned) | 1,471 | 198 | 7.4× | 44 |
+| INT8 | `balanced12` (fine-tuned) | 1,587 | 207 | 7.7× | 35 |
+
+: The shared pool alone (Step 3) on several configurations. The arithmetic is unchanged, so each configuration keeps the accuracy it had on the provided hardware. {#tbl-pool-masks tbl-colwidths="[10,28,15,15,14,18]"}
+
+**Trade-off.** Each of the 81,920 multipliers needs an operand multiplexer, and the adder trees
+are larger. These are the parts most likely to lower the achievable clock frequency. Converting
+many rows per cycle to and from 8 bits also needs 6,080 to 9,840 wide multipliers outside the
+pool; Step 5 removes them.
+
+## Step 4: INT8 attention products (1.13×)
+
+**Problem.** In the pool, $QK^\top$ and $PV$ still use 16-bit operands, so each product takes four
+pool multipliers, and each of these steps needs 2 cycles.
+
+**Change.** Both products use 8-bit operands. Q, K and V are rounded to 8 bits with one scale per
+block and head, and the probabilities are rounded to the range 0–128. Every scale is a power of
+two, so each conversion is a shift and no multiplier is added. The golden model
+(`python/vit_fixed.py`) applies the same rounding.
+
+**Gain.** Each product now uses one pool multiplier, so $QK^\top$ and $PV$ take 1 cycle. A head
+goes from 9 to 7 cycles, a block from 35 to 31 and the latency from 207 to 183.
+
+**Trade-off.** Accuracy goes from 98.84 % to 98.82 % (2 images). The shifts are calibrated once
+per head.
+
+## Step 5: shifts instead of converter multipliers (same cycles)
+
+**Problem.** Because the pool converts many rows per cycle, it needs many converters: 6,080 to
+9,840 wide multipliers outside the pool, used only to scale values to and from 8 bits.
+
+**Change.** We round every scale of the linear layers up to a power of two and recompute the 8-bit
+weights. Each converter then multiplies by $2^{k}$, which is a shift by $k$ bits, and the memory
+stores the 5-bit exponent $k$ instead of a 32-bit constant.
+
+**Gain.** No cycles, but every converter multiplier is gone.
+
+**Trade-off.** Up to one bit of precision per conversion. Without retraining, accuracy goes from
+98.82 % to 98.79 % (3 images).
+
+## Step 6: overlapping consecutive heads (1.11×)
+
+**Problem.** The pool is shared between operations, but the block still performs one step at a
+time. While a head is in its softmax (3 cycles), the pool sits idle.
+
+**Change.** The softmax does not use the pool; it has its own logic and registers. A schedule
+counter therefore starts the next head's work in the pool while the current head is in softmax. V
+needs a second buffer, because the next head writes its V before the current head has used its
+own.
+
+**Gain.** Attention takes $4h + 3$ cycles instead of $7h$. A block goes from 31 to 28 cycles, and
+the latency from 183 to 165.
+
+**Trade-off.** A second V buffer (12,800 bits per block), a 2:1 selector and more control logic.
+The arithmetic does not change, so neither does accuracy.
+
+## Step 7: removing one encoder block (1.20×)
+
+**Problem.** Latency adds up all six blocks, and each block now takes only 28 cycles. The only way
+left to cut latency substantially is to have fewer blocks.
+
+**Change.** We deleted one encoder block (its attention and its MLP) from the trained model and
+fine-tuned for 3 epochs. We tried every block. Without fine-tuning, removing the first block breaks
+the model (35.6 %), while removing a late block costs the least. We removed the fifth block
+(Block 5 in the 1–6 numbering of this report; index 4 in the code).
+
+**Gain.** Latency goes from 165 to $5 \times (28 - 1) + 3 = 138$ cycles.
+
+**Trade-off.** Throughput does not improve: a result still comes out each time the slowest block
+finishes, so the result interval stays at 28 cycles. Accuracy drops from 98.79 % to 98.56 %, just
+above the 98.5 % floor, and comes from a single fine-tuning run.
+
+## Resource accounting {#sec-resources}
+
+The rules ask for compute resources comparable to the provided design. @tbl-resources compares the
+two designs using the course's counting rule.
+
+| Resource | Provided design | Final design |
+|:--|:--|:--|
+| Multipliers per block (16-bit equivalents) | 21,056 in dedicated arrays (Q/K/V 3,072; $QK^\top$ 800; $PV$ 800; FC1 8,192; FC2 8,192) | 20,480 bricks in one shared pool (81,920 signed 9 × 9) |
+| Encoder blocks | 6 | 5 |
+| Multipliers, whole accelerator (16-bit eq.) | 126,336 | 102,400 (−18.9 %) |
+| Converter multipliers (Q4.12 to and from INT8) | Some per INT8 unit (excluded by the course rule) | None: power-of-two shifts (Step 5) |
+| Softmax, LayerNorm, GELU, residual logic | Per block | Unchanged |
+| Extra storage per block | — | Second V buffer, 12,800 bits (Step 6) |
+| Extra logic per block | — | Operand multiplexer per pool multiplier, larger adder trees, schedule counter |
+
+: Resources of the provided design and of our final design. {#tbl-resources tbl-colwidths="[30,35,35]"}
+
+The final design uses **fewer multipliers** than the provided one: 2.7 % fewer per block and 18.9 %
+fewer overall, because it also has one block fewer. Its speed comes from using the multipliers it
+has, not from adding more. The added cost is in routing and control: operand multiplexers, wider
+adder trees, a second V buffer and the overlap counter. We did not synthesize either design, so we
+cannot report area, critical path or clock frequency. The multiplexers in front of the pool and the
+larger adder trees are the most likely to lengthen the critical path, which a real implementation
+would have to pipeline. Within the project's metric, cycles at a fixed clock, the comparison is
+fair.
+
+## An alternative we explored: MonarchAttention
+
+Before the shared pool, we tried to attack the attention products algorithmically, by replacing
+exact softmax attention with **MonarchAttention** [@yaras2025monarch]. This method splits the 50
+tokens into $M = 10$ blocks of $B = 5$ and approximates each attention row by a product of two
+small softmaxes, one over key blocks and one over the keys inside a block. The $50 \times 50$ score
+matrix is never built, and with $B = 5$ and one refinement step only 35 % of the attention
+multiplications remain. We implemented it in PyTorch, in the bit-exact golden model and in the RTL
+(states M1–M10 replace H2–H6, using the same 800 + 800 multipliers as the original attention
+arrays). After fine-tuning with `balanced12`, the INT8 build passed the simulation at **783
+cycles and 98.84 %** (5.51×). This is the same accuracy as exact attention on that mask, with each
+head taking 36 cycles instead of 103.
+
+We did not pursue this direction, for two reasons. First, the shared pool reached 207 cycles in a
+single step, without changing the model's mathematics or adding an approximation, a new p ln p
+lookup table (4,097 × 16 bits) or a new state machine. Second, once the pool executes $QK^\top$ and
+$PV$ in one or two cycles, the attention products are no longer the bottleneck. MonarchAttention
+needs two softmaxes per head (6 cycles instead of 3), so on top of the pool it would most likely be
+slower than exact attention.
+
+## Why the result is valid {#sec-validity}
+
+- **Bit-exact.** Each step updates the golden model (`python/vit_fixed.py`, and
+  `export_rtl_data.py` where needed), and every configuration in @tbl-part4-steps passes
+  `run_sim.sh` with zero golden mismatches.
+- **Measured accuracy.** All accuracies come from the hardware model on all 10,000 test images, and
+  the final design (98.56 %) meets the 98.5 % floor.
+- **Comparable resources.** The final design has fewer multipliers than the provided one
+  (see [Resource accounting](#sec-resources)).
+- **Caveats.** The margin above the floor is only 0.06 pp (6 images) and comes from a single
+  fine-tuning run. Removing the block also changes the model, not just the hardware schedule. Clock
+  frequency is not evaluated.
+
+# Discussion and conclusion {.unnumbered}
+
+The project shows, cycle by cycle, when a model-compression technique becomes a hardware speed-up:
+
+- **Pruning removes work, but its placement decides throughput.** Every pruned head saves 153 cycles
+  of latency in the 16-bit build. The result interval, however, follows the slowest block, so only
+  balanced masks improve throughput. Fine-tuning recovers almost all of the accuracy lost to
+  pruning (99.28 % for `balanced6`).
+- **Quantization speeds up only what it touches.** INT8 linear layers cost no measurable accuracy,
+  but they accelerate only 41.7 % of the cycles. The 4× increase in linear units yields 1.45×
+  (Amdahl's law), and pruned models gain slightly more (1.49×).
+- **Utilization matters more than multiplier count.** The provided block had enough multipliers,
+  but only 6.9 % of them were busy in an average matrix-product cycle. Sharing them across states, with no additional multipliers,
+  gave the largest single gain of the project (7.67×). The remaining steps then removed the next
+  bottlenecks in turn: 16-bit attention operands, idle pool cycles during the softmax, and the
+  number of blocks.
+
+Combining both techniques on the provided hardware gives a 1.89× speed-up at 99.28 % (`balanced6`,
+fine-tuned, INT8). Our redesigned accelerator reaches **138 cycles per image at 98.56 %, 31.2×
+faster in latency and 25.7× in throughput**, with fewer multipliers than the original.
+
+## Limitations {.unnumbered}
+
+Cycle counts are measured at an unspecified clock; we did not synthesize the
+designs, so area, power and maximum frequency are unknown, and the operand multiplexers of the pool
+probably reduce the achievable clock. Fine-tuning results come from single runs with one seed.
+MNIST is an easy task, and the large redundancy we exploited, in heads and in blocks, may not carry
+over to harder datasets.
+
+## Future work {.unnumbered}
+
+The next steps are to synthesize the pool to measure its timing and area, and to
+pipeline the multiplexer and adder trees if the clock suffers. Fine-tuning over several seeds would
+make the 0.06 pp accuracy margin more robust. The remaining cycles per head (softmax and handoffs)
+and the per-block fixed cost are the next bottlenecks.
+
+# Contributions {#contributions .unnumbered}
+
+| Member | Contributions |
+|:--|:--|
+| Wanghley Soares Martins | [Contribution] |
+| Joaquin Orozco Orozco | [Contribution] |
+| Giovanni Sirtori | [Contribution] |
+| Shaharyar Ahmed Khan Tareen | [Contribution] |
+| Wen-Yu Teng | [Contribution] |
+
+: Contributions of each group member. {#tbl-contributions tbl-colwidths="[33,67]"}
+
+# References {.unnumbered}
+
+::: {#refs}
+:::
+
+{{< pagebreak >}}
+
+# Appendix A: Every measured configuration {.unnumbered}
+
+| Step | Configuration | Head mask | Latency | Result interval | Speed-up | Accuracy |
+|:-:|:--|:--|--:|--:|--:|--:|
+| 0 | Baseline, 16-bit Q4.12 | `keep_all` | 4,311 | 719 | 1.00× | 99.46 % |
+| 1 | Greedy pruning, 16-bit | `prune4` | 3,699 | 719 | 1.17× | 99.00 % |
+| 1 | Greedy pruning, 16-bit | `prune6` | 3,393 | 719 | 1.27× | 98.01 % |
+| 1 | Balanced pruning, 16-bit | `balanced6` | 3,393 | 566 | 1.27× | 93.91 % |
+| 1 | Balanced pruning + FT, 16-bit | `balanced12` | 2,475 | 413 | 1.74× | 98.86 % |
+| 2 | INT8 linear layers | `keep_all` | 2,979 | 497 | 1.45× | 99.45 % |
+| 2 | INT8 + greedy pruning | `prune4` | 2,515 | 497 | 1.71× | 99.03 % |
+| 2 | INT8 + greedy pruning | `prune6` | 2,283 | 497 | 1.89× | 98.03 % |
+| 2 | INT8 + balanced pruning | `balanced6` | 2,283 | 381 | 1.89× | 93.92 % |
+| 2 | INT8 + balanced pruning + FT | `balanced12` | 1,587 | 265 | 2.72× | 98.84 % |
+| 3 | Shared multiplier pool | `balanced12` | 207 | 35 | 20.8× | 98.84 % |
+| 4 | INT8 attention | `balanced12` | 183 | 31 | 23.6× | 98.82 % |
+| 5 | Power-of-two converter shifts | `balanced12` | 183 | 31 | 23.6× | 98.79 % |
+| 6 | Overlapping head schedule | `balanced12` | 165 | 28 | 26.1× | 98.79 % |
+| 7 | Remove one block + FT (5 blocks) | `balanced12` | **138** | **28** | **31.2×** | **98.56 %** |
+
+: Experimental results across pruning, quantization and the architectural changes of Part 4. FT = fine-tuned. Speed-up is relative to the baseline latency. {#tbl-all-results tbl-colwidths="[7,37,14,10,10,10,12]"}
+
+# Appendix B: Reproducing the results {.unnumbered}
+
+All commands run from the project folder after `conda activate vit-accel`. The experiment
+runner `python/experiment.py` wraps the same commands. For each run it saves the console log, a
+`summary.csv` and the artifacts under `results/experiments/`, and it updates the leaderboard
+(`leaderboard.md`) in the same folder.
+
+```bash
+# Part 0: baseline
+python python/export_float_weights.py
+python python/export_rtl_data.py --samples 20
+python python/eval_fixed.py
+./run_sim.sh
+
+# Part 2: rank heads, prune, evaluate and simulate a mask
+python python/head_pruning.py --prune 4
+python python/export_rtl_data.py --samples 20
+python python/eval_fixed.py --case prune4
+./run_sim.sh prune4
+
+# Part 2: fine-tune a mask, then export, evaluate and simulate it
+python python/finetune.py --mask prune4 --out_checkpoint ViT_model_ft_prune4.pt
+python python/export_float_weights.py --checkpoint ViT_model_ft_prune4.pt
+python python/export_rtl_data.py --samples 20
+python python/eval_fixed.py --case prune4
+./run_sim.sh prune4
+
+# Part 3: INT8 PTQ, per-channel and per-tensor weight scales
+python python/quantize_ptq.py
+python python/export_rtl_data.py --samples 20 --int8
+python python/eval_fixed.py --int8
+./run_sim.sh --int8
+python python/quantize_ptq.py --per_tensor_weights --out scales_ptq_per_tensor
+python python/export_rtl_data.py --samples 20 --int8 scales_ptq_per_tensor
+python python/eval_fixed.py --int8 scales_ptq_per_tensor
+./run_sim.sh --int8
+
+# Part 3: INT8 combined with a mask
+python python/eval_fixed.py --case prune4 --int8
+./run_sim.sh --int8 prune4
+
+# The same workflows through the experiment runner
+python python/experiment.py baseline
+python python/experiment.py pruning --prune 4 --fine-tune
+python python/experiment.py quantization --weights both
+python python/experiment.py combined --mask prune4 --weights both
+```
+
+**Part 4.** The same export, evaluation and simulation commands apply to every Part 4 design.
+Steps 3–7 are consecutive commits on the branch `feat/wanghley-shared-multiplier-pool`:
+
+- `e9704b8`: the shared multiplier pool (Step 3).
+- `77fb67c`: INT8 attention products (Step 4).
+- `108cedf`: power-of-two conversion scales, applied as shifts (Step 5).
+- `bf9da0e`: overlapping consecutive heads (Step 6).
+- `7d1a308` and `73b421b`: a configurable number of encoder blocks, and the study that removes one
+  (Step 7).
+
+MonarchAttention is on the branch `perf/joaquin-part4` and is simulated with
+`./run_sim.sh --monarch`. The final design (five blocks, `balanced12`) is rebuilt as follows. The
+fine-tuning step runs with `VIT_BLOCKS` unset, and the removed block is index 4 in the code
+(Block 5 in this report).
+
+```bash
+# Part 4: final design, 5 blocks with 2 heads each
+python python/drop_block.py ft --block 4 --config balanced12 --epochs 3
+export VIT_BLOCKS=5
+python python/export_float_weights.py --checkpoint ViT_model_drop4_balanced12.pt
+python python/quantize_ptq.py --checkpoint ViT_model_drop4_balanced12.pt --out scales_b5_bal
+python python/calibrate_att8.py --checkpoint ViT_model_drop4_balanced12.pt \
+  --mask b5_balanced12 --out att8_b5_bal
+python python/export_rtl_data.py --samples 20 --int8 scales_b5_bal --att8 att8_b5_bal \
+  --shift-scales --cases b5_balanced12
+./run_sim.sh --int8 --overlap b5_balanced12
+python python/eval_fixed.py --case b5_balanced12 --int8 scales_b5_bal --att8 att8_b5_bal \
+  --shift-scales
+```
+
+{{< pagebreak >}}
+
+# Appendix C: RTL file hierarchy {.unnumbered}
+
+![How the RTL files fit together after the shared multiplier pool (Step 3): `vit_top.sv` instantiates six copies of `transformer_block_head_serial.sv`, in which the five matrix products time-share one pool of 20,480 multiplier bricks, and the final stage. `linear_row_unit.sv` is still compiled but no longer instantiated. Steps 4–7 keep this hierarchy, and Step 7 removes one block instance.](figures/hardware-overview.png){#fig-rtl-hierarchy width=100%}

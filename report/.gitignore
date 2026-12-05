@@ -1,0 +1,7 @@
+/.quarto/
+**/*.quarto_ipynb
+
+# Local working files (the docx draft the report was written from, slides, notes)
+*.docx
+*.pptx
+notes.txt
