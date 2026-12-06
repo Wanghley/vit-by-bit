@@ -102,7 +102,6 @@ execute:
     quarto render report/report.qmd            # HTML and PDF
     quarto render report/report.qmd --to pdf   # PDF only (Canvas submission)
   Look and feel: theme.scss (HTML), preamble.tex and partials/ (PDF), filters/part-summary.lua (both).
-  Remaining placeholders: the contributions table.
 -->
 
 ::: {.content-visible when-format="html"}
@@ -1053,11 +1052,11 @@ and the per-block fixed cost are the next bottlenecks.
 
 | Member | Contributions |
 |:--|:--|
-| Wanghley Soares Martins | Conceived and implemented the RTL optimizations for hardware acceleration in Part 4, including the shared multiplier pool. Ran the simulations of every combination of head-pruning mask, fine-tuning and quantization setting, which took about 20 hours to finish. Wrote the report. |
-| Joaquin Orozco Orozco | Led Parts 1 to 3: the hardware analysis, attention-head pruning and INT8 quantization. Explored MonarchAttention as an alternative for Part 4. |
-| Giovanni Sirtori | [Contribution] |
-| Shaharyar Ahmed Khan Tareen | [Contribution] |
-| Wen-Yu Teng | [Contribution] |
+| Wanghley Soares Martins | Designed and implemented the shared multiplier pool (Part 4, Step 3). Implemented head importance, the INT8 weight scales and the experiment runner. Created the Quarto template and wrote the final report. |
+| Joaquin Orozco Orozco | Implemented head pruning and INT8 quantization, ran the Part 2 and Part 3 experiments and wrote the Part 1 timing analysis. Proposed and implemented Steps 4 to 7 of Part 4 and explored MonarchAttention. Made the results reproducible and published the report. |
+| Giovanni Sirtori | Set up the shared report draft and wrote its Part 3 section. Contributed the final Part 3 script and head masks. |
+| Shaharyar Ahmed Khan Tareen | Wrote the introduction and Part 0 of the report draft. |
+| Wen-Yu Teng | Implemented the attention-head pruning code, the Part 2 masks and a batch runner, and wrote the Part 2 section of the report draft. |
 
 : Contributions of each group member. {#tbl-contributions tbl-colwidths="[33,67]"}
 
